@@ -13,7 +13,7 @@ description = "Native GA4GH CLI workflow commands"
 crate-type = ["cdylib"]
 
 [dependencies]
-base64 = "0.22"
+base64 = "0.23"
 ga4gh-cli-protocol = { path = "../../cli-protocol" }
 ga4gh-extension-abi = { path = "../../extension-abi" }
 ga4gh-lib = { path = "../../lib", features = ["workflow-contracts"] }
