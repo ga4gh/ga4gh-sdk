@@ -605,7 +605,7 @@ dependencies = [
 name = "ga4gh-workflow"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "ga4gh-cli-protocol",
  "ga4gh-lib",
  "mockito",
@@ -621,7 +621,7 @@ name = "ga4gh-workflow-extension"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "base64 0.22.1",
+ "base64 0.23.1",
  "ga4gh-cli-protocol",
  "ga4gh-extension-abi",
  "ga4gh-lib",
