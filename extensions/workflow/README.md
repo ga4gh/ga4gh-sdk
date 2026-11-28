@@ -6,6 +6,44 @@ to verify and compare results you already have. Only `submit` contacts WES.
 For ordinary WES operations without profile validation, use the built-in `wes`
 commands instead.
 
+## Why use this extension?
+
+WES provides a standard API for submitting workflows and inspecting their runs.
+A completed run still leaves application-level questions: did its parameters
+match the intended I/O profile, which request and profile revision were used,
+were the expected outputs delivered, and do selected output bytes match an
+expected digest? The workflow extension records and checks these contracts
+around a WES run.
+
+For example, prepare a sequence-QC request against a pinned profile before
+submitting it through WES. After execution, project a saved WES run log into a
+result record, verify a downloaded report against an expected SHA-256, and
+compare two result records under an explicit comparison policy. Preparation,
+result projection, verification and comparison can run locally without a WES
+service.
+
+## How it differs from WES
+
+| Responsibility | Built-in `wes` commands | `workflow` extension |
+| --- | --- | --- |
+| Submit a standard WES request | `wes run` | `workflow submit` validates the profile first, then uses the host's WES client |
+| List runs, fetch status or logs, cancel a run | Uses the WES API | Use `wes` for these operations; `workflow results` consumes a saved log |
+| Validate parameters against a pinned I/O profile and fingerprint an invocation | Use `workflow` when these checks are needed | `workflow prepare` and `workflow submit` |
+| Project expected outputs, verify selected local bytes, compare result records | Use `workflow` when these checks are needed | `workflow results`, `workflow verify` and `workflow compare` |
+
+Use `wes` alone when standard submission and run management are enough. Add
+`workflow` when an application needs explicit input/output contracts and
+recorded evidence for validation or comparison. Keeping this layer optional
+lets callers install these capabilities independently of basic WES support.
+
+The extension adds no fields to standard WES requests. The WES service and
+workflow engine own staging and execution; the host owns HTTP policy and
+credentials. A fingerprint records the prepared invocation, and byte
+verification covers only the selected artifacts. Neither proves which remote
+bytes an engine executed, attests the execution environment, or establishes
+scientific equivalence between runs. See the
+[workflow contracts guide](../../docs/workflow-contracts.md) for evidence limits.
+
 ## Programmatic callers
 
 The same installed artifact also provides `ga4gh.workflow` revision 1. Use the
