@@ -17,5 +17,4 @@ ignore = [
     { id = "RUSTSEC-2024-0375", reason = "atty is unmaintained; only env_logger 0.9 of lib/src/utils/test_utils.rs uses it; remove with that module's move to tests" },
     { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained, all versions; used by object_store; no replacement upstream yet" },
     { id = "RUSTSEC-2026-0542", reason = "humantime is unmaintained, all versions; used by object_store and env_logger 0.9; no replacement upstream yet" },
-    { id = "RUSTSEC-2020-0095", reason = "difference is unmaintained; a dev-dependency only (mockall 0.10 -> predicates 1)" },
 ]
