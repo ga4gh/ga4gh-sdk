@@ -11,6 +11,19 @@ The [documentation](https://ga4gh-sdk.readthedocs.io/) has this README, the
 usage, CLI and Python guides, the Rust API reference and the development
 guides on one site.
 
+### WES commands or workflow contracts?
+
+| Use | Choose |
+| --- | --- |
+| Submit workflows, list runs, inspect status and logs, or cancel runs through the standard WES API | Built-in `wes` commands |
+| Validate requests against pinned I/O profiles, fingerprint invocations, verify results, or compare them under a policy | Optional `workflow` extension |
+
+The workflow extension submits through the host's WES client; the WES service
+and its workflow engine own execution. Only `workflow submit` contacts WES;
+the other workflow commands operate on local inputs. See the
+[extensions overview](extensions/README.md) for available capabilities and
+[workflow installation](extensions/workflow/README.md#install-and-enable).
+
 ## Basic usage
 
 Set `Configuration.base_path` to the API root, including the service's path
