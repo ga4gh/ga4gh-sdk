@@ -161,8 +161,8 @@ docker buildx build "${platform_args[@]}" --load --tag "$image" "$repo_root"
 help=$(docker run --rm "${platform_args[@]}" "$image" --help)
 grep -q '^Usage: ga4gh-cli' <<< "$help" || fail "unexpected --help output: $help"
 # The default command is --help, too
-docker run --rm "${platform_args[@]}" "$image" | grep -q '^Usage: ga4gh-cli' \
-    || fail 'the default command does not print the help'
+default_help=$(docker run --rm "${platform_args[@]}" "$image")
+[[ "$default_help" == "$help" ]] || fail 'the default command does not print the help'
 
 expected_version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' \
     "$repo_root/Cargo.toml")

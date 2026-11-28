@@ -131,7 +131,7 @@ struct MetricRules<'a> {
     unordered: bool,
 }
 // Compare JSON decimal numbers as rationals, retaining integers above 2^53.
-fn decimal(text: &str) -> Option<num_rational::BigRational> {
+fn decimal(text: &str) -> Option<num_rational::Ratio<num_bigint::BigInt>> {
     use num_bigint::BigInt;
     let (mantissa, exponent) = text
         .split_once(['e', 'E'])
@@ -142,9 +142,9 @@ fn decimal(text: &str) -> Option<num_rational::BigRational> {
     let power = exponent - decimals;
     let factor = BigInt::from(10).pow(power.unsigned_abs());
     Some(if power >= 0 {
-        num_rational::BigRational::from_integer(integer * factor)
+        num_rational::Ratio::from_integer(integer * factor)
     } else {
-        num_rational::BigRational::new(integer, factor)
+        num_rational::Ratio::new(integer, factor)
     })
 }
 fn numeric(
