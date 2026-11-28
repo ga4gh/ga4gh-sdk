@@ -835,13 +835,18 @@ with exit code 2.
 
 ## Experimental workflow contracts
 
-`wes` operates the WES service API: submit a run and inspect its state and
-outputs. [Install and enable the workflow extension](../extensions/workflow/README.md#install-and-enable)
-to use `workflow`. It provides client-side contracts around a run: validate a
-pinned request, submit it explicitly through WES, project and verify selected
-results, and compare runs against a policy. It is not a second workflow
-execution service. See the [workflow contracts guide](../docs/workflow-contracts.md)
-for the commands and their evidence boundaries.
+| Use | Choose |
+| --- | --- |
+| Submit workflows, list runs, inspect status and logs, or cancel runs through the standard WES API | Built-in `wes` commands |
+| Validate requests against pinned I/O profiles, fingerprint invocations, verify results, or compare them under a policy | Optional `workflow` extension |
+
+[Install and enable the workflow extension](../extensions/workflow/README.md#install-and-enable)
+to use `workflow`. Only `workflow submit` contacts WES, through the host's WES
+client. The other workflow commands operate on local inputs; `workflow results`
+reads a saved run log. The WES service and its workflow engine own execution.
+See the [workflow contracts guide](../docs/workflow-contracts.md) for examples
+and evidence boundaries, or the [extensions overview](../extensions/README.md)
+for the extension model.
 
 ## Text and JSON output
 

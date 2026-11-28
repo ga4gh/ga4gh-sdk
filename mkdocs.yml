@@ -21,6 +21,7 @@ hooks:
 watch:
   - README.md
   - cli/README.md
+  - extensions/README.md
   - extensions/workflow/README.md
   - examples
   - images
@@ -122,6 +123,7 @@ nav:
           - Sequence QC example: examples/sequence-qc/README.md
           - Result reuse example: examples/result-reuse/README.md
   - Extensions:
+      - Overview: extensions/README.md
       - Managing native extensions: docs/extensions.md
       - Workflow CLI extension: extensions/workflow/README.md
   - API reference:
