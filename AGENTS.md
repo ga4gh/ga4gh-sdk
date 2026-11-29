@@ -37,6 +37,17 @@ different directory is shown.
   identifiers. Keep unrelated documentation rewrites outside the task. The
   guide is advisory.
 
+## Dependencies and new packages
+
+At the start of new or resumed implementation work, read and follow
+[dependency management](docs/dependency-management.md). After its changes merge,
+ongoing branches rebase onto `main` before continuing; adapt their added/affected
+packages to the shared structure. New crates, Python packages, extensions and
+future language bindings follow that guide's workspace, version, lock and CI
+rules. Run `make dependency-check` for dependency/build changes. Do not copy tool
+pins or add a private workspace/lock without a documented independent-consumer
+or incompatible-environment exception and its validation.
+
 ## Core engineering checks
 
 For a code change, use these reminders and read the applicable sections of the

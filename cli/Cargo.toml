@@ -11,33 +11,33 @@ readme.workspace = true
 license-file.workspace = true
 
 [dependencies]
-ga4gh-lib = { path = "../lib" }
-ga4gh-cli-protocol = { path = "../cli-protocol" }
-clap = { version = "4", features = ["string"] }
-tokio = { version = "1", features = ["full"] }
-serde = { version = "1", features = ["derive"] }
-serde_json = "^1.0"
-tempfile = "3.2"
-async-trait = "0.1"
-dirs = "7.0.0"
-anyhow = "1.0.86"
-url = "2.5.2"
-log = "0.4.22"
-env_logger = "0.11.5"
-futures-util = "0.3"
-percent-encoding = "2"
+ga4gh-lib = { workspace = true, features = ["default"] }
+ga4gh-cli-protocol.workspace = true
+clap = { workspace = true, features = ["string"] }
+tokio = { workspace = true, features = ["full"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+tempfile.workspace = true
+async-trait.workspace = true
+dirs.workspace = true
+anyhow.workspace = true
+url.workspace = true
+log.workspace = true
+env_logger.workspace = true
+futures-util.workspace = true
+percent-encoding.workspace = true
 # Same major version as ga4gh-lib; `stream` reads downloads in chunks.
-reqwest = { version = "0.12", features = ["stream"] }
+reqwest = { workspace = true, features = ["default", "stream"] }
 # S3 downloads, using object_store's AWS configuration and credential chain.
 # `aws-base`, `reqwest` and `ring` instead of `aws`, which would add rustls
 # with aws-lc-rs: requests are signed with ring, and sent with OpenSSL like
 # the CLI's other requests (see `object-store-reqwest`).
-object_store = { version = "0.14", default-features = false, features = ["aws-base", "reqwest", "ring"] }
+object_store = { workspace = true, features = ["aws-base", "reqwest", "ring"] }
 # Not used directly: picks the TLS backend (`native-tls`, i.e. OpenSSL on
 # Linux) and the system proxy settings for object_store's reqwest 0.13.
 # Keep its major version at object_store's: without a TLS backend there,
 # object_store does not compile.
-object-store-reqwest = { package = "reqwest", version = "0.13", default-features = false, features = ["native-tls", "system-proxy"] }
+object-store-reqwest = { workspace = true, features = ["native-tls", "system-proxy"] }
 
 [features]
 workflow-extension-tests = []
@@ -54,8 +54,8 @@ trs_filer_integration_tests = []
 keycloak_integration_tests = []
 
 [dev-dependencies]
-mockito = "1.7"
-sha2 = "0.11"
+mockito.workspace = true
+sha2.workspace = true
 
 [[bin]]
 name = "ga4gh-cli"

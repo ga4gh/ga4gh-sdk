@@ -16,6 +16,7 @@
 !cli/
 !cli-protocol/
 !python/
+!extensions/
 !.env.example
 
 # Within those, no environment files (they may hold credentials), except

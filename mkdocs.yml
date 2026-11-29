@@ -136,6 +136,7 @@ nav:
   - Development:
       - Developer guide: DEVELOPER_GUIDE.md
       - Overview: docs/development.md
+      - Dependency management: docs/dependency-management.md
       - Testing: tests/README.md
       - Generated models: docs/autogenerate_OAI_models.md
       - Reviewing pull requests: docs/reviewer_framework.md

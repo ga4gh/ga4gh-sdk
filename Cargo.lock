@@ -781,6 +781,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "ga4gh-workflow"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "ga4gh-cli-protocol",
+ "ga4gh-lib",
+ "mockito",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
+name = "ga4gh-workflow-extension"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64 0.23.1",
+ "ga4gh-cli-protocol",
+ "ga4gh-extension-runtime",
+ "ga4gh-lib",
+ "jsonschema",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "generic-array"
 version = "0.14.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"

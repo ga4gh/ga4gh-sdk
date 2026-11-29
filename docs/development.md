@@ -33,12 +33,12 @@ linked issues own current remediation status.
   [cargo-deny](https://github.com/EmbarkStudios/cargo-deny), with
   `cargo install cargo-deny --locked --version 0.20.2` (see
   [Dependency advisories](#dependency-advisories)).
-- For the hooks: [pre-commit](https://pre-commit.com/), for example with
-  `python3 -m pip install 'pre-commit==4.7.0'` or `pipx install pre-commit`.
+- For Python tools and the hooks: use the shared setup in
+  [dependency management](dependency-management.md).
 
-CI uses the versions above (cargo-llvm-cov 0.9.1, cargo-deny 0.20.2,
-pre-commit 4.7.0). They are pinned in [`ci.yml`](../.github/workflows/ci.yml) and Dependabot does not
-bump them, so update this guide when you change them.
+CI pins cargo-llvm-cov and cargo-deny in [`ci.yml`](../.github/workflows/ci.yml).
+Python tools, including pre-commit, come from the root groups and `uv.lock`;
+see [dependency management](dependency-management.md) before changing dependencies.
 
 ## Make targets
 
@@ -52,7 +52,9 @@ bump them, so update this guide when you change them.
 | `make fmt-check` | `cargo fmt --all --check` |
 | `make clippy` | `cargo clippy --workspace --all-targets --locked -- -D warnings` |
 | `make lint` | `fmt-check` and `clippy` |
-| `make check` | `lint`, `build` and `test`: the standard checks |
+| `make check` | Dependency checks, `lint`, `build` and `test` |
+| `make dependency-check` | Workspace ownership, lock freshness and generated backend constraints |
+| `make dependency-update` | Deliberately update shared Rust/Python graphs and constraints |
 | `make coverage` | Coverage report of the Rust and Python tests in `coverage/` (see below) |
 | `make clean-coverage` | Removes coverage data and `coverage/` |
 | `make downstream` | Formatting, Clippy and tests of the [downstream example](downstream.md#checks) |
@@ -126,7 +128,7 @@ tools apart from other projects:
 
 ```sh
 python3 -m venv target/coverage-venv
-target/coverage-venv/bin/python -m pip install 'maturin>=1.7,<2' pytest
+target/coverage-venv/bin/python utils/dependencies/manage.py setup --group test --group build
 make coverage PYTHON=target/coverage-venv/bin/python
 ```
 
@@ -235,9 +237,9 @@ Docs project is configured as described below, it serves `latest` from
   files, to GitHub. Links to untracked files, such as build output, fail the
   build.
 - [`.readthedocs.yaml`](../.readthedocs.yaml) configures the build on Read the
-  Docs: the dependency group `docs` of
-  [`python/pyproject.toml`](../python/pyproject.toml) (exact versions;
-  review each Dependabot update for new build warnings), rustup for the
+  Docs: the locked `docs` group of
+  root [`pyproject.toml`](../pyproject.toml) and [`uv.lock`](../uv.lock),
+  installed with the same helper as CI, rustup for the
   pinned toolchain, `cargo doc`, then MkDocs.
 
 A new guide needs an entry in `nav`; link to it with its relative path, as
@@ -251,10 +253,10 @@ from the extension's user guide. The [workflow extension](../extensions/workflow
 is an example.
 
 To build the site locally into `site/` as CI does, install the
-tools (pip 25.1 or later) and run `make site`:
+locked tools in an activated environment and run `make site`:
 
 ```sh
-python3 -m pip install --group python/pyproject.toml:docs
+python utils/dependencies/manage.py setup --group docs
 make site
 ```
 
@@ -352,7 +354,7 @@ The manual run builds artifacts but does not publish them.
 
 ## Dependency advisories
 
-The `advisories` job checks the core and workflow provider lockfiles, with all features,
+The `advisories` job checks the shared Rust lockfile, including workflow, with all features,
 against the [RustSec advisory database](https://rustsec.org/): known
 vulnerabilities, and crates marked unmaintained or unsound. It runs on every
 pull request and push to `main`, so a new advisory fails the next run even
@@ -369,10 +371,11 @@ to `ignore` in [`deny.toml`](../deny.toml) with a reason: why it doesn't
 affect the SDK, or what it waits for. cargo-deny warns about an entry that
 no longer matches; remove such entries.
 
-[Dependabot](../.github/dependabot.yml) opens weekly PRs for the crates
-(semver-compatible updates in one PR) and for `python/pyproject.toml`, besides
-GitHub Actions, pre-commit hooks and base images. It also raises security
-alerts for the repository.
+[Dependabot](../.github/dependabot.yml) groups routine Cargo/uv updates at the
+workspace roots, besides monitoring GitHub Actions, pre-commit hooks and base
+images. Major upgrades are deliberate focused changes. See
+[dependency management](dependency-management.md) for update commands and
+refreshing generated build constraints. Security alerts remain enabled.
 
 ## Issue and pull request templates
 
