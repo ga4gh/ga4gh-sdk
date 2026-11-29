@@ -34,8 +34,8 @@ impl Provider for Echo {
 
 The helper validates native null/length arguments, clears output slots, owns the
 instance allocation, and returns provider-allocated success/error bytes. Hosts
-must return every nonempty result to `free_buffer` exactly once, including creation
-errors with a null instance. The helper preserves provider-defined nonzero statuses;
+must return every output to `free_buffer` exactly once, including empty `{NULL, 0}`
+outputs and creation errors with a null instance. The helper preserves provider-defined nonzero statuses;
 it does not choose capability semantics or classify domain errors.
 
 The ABI requires valid borrowed memory and a live instance, serialised invocation
@@ -56,3 +56,9 @@ expose the status only; payload bytes are explicitly supplied by the provider.
 Panic containment does not roll back provider state. Providers must remain safe
 to destroy after an unwind and define any recovery/reinitialisation policy for
 their own operations. Ordinary invalid requests should return `Failure`.
+
+The ABI v1 `destroy_instance` callback returns `void`: a contained destruction
+panic has no status channel back to the host. It does not certify that provider
+cleanup completed. The existing process panic hook runs before containment;
+providers/applications own safe cleanup telemetry. The helper adds no global hook
+or default logging of panic payloads.
