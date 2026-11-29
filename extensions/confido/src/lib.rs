@@ -14,8 +14,14 @@ const UNSUPPORTED_PROFILE: i32 = 4;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ConfigurationInput {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "configured_appraisal")]
     appraisal: Option<AppraisalInput>,
+}
+
+fn configured_appraisal<'de, D: serde::Deserializer<'de>>(
+    decoder: D,
+) -> Result<Option<AppraisalInput>, D::Error> {
+    AppraisalInput::deserialize(decoder).map(Some)
 }
 
 #[derive(Deserialize)]
@@ -178,6 +184,15 @@ mod tests {
             br#"{"attestation":{"first":1},"attestation":{"second":2}}"#.as_slice(),
         ] {
             assert_eq!(on_response(&config, duplicate), Err(INVALID_INPUT));
+        }
+    }
+
+    #[test]
+    fn only_omitted_appraisal_selects_collection_mode() {
+        assert!(Configuration::create(b"{}").unwrap().appraisal.is_none());
+        for invalid in [br#"{"appraisal":null}"#.as_slice(), br#"{"appraisal":{}}"#] {
+            let failure = Configuration::create(invalid).err().unwrap();
+            assert_eq!(failure.status(), INVALID_INPUT);
         }
     }
 

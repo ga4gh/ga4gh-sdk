@@ -182,6 +182,7 @@ shows the local configuration shape with empty endorsement/reference inputs and
 all-zero placeholder policy pins. It cannot establish trust in a service; supply
 locally approved real policy/material for actual appraisal.
 
+Explicit `"appraisal": null` is rejected as invalid local configuration.
 With configuration `{}`, evidence is collected with `status: not_appraised`.
 An absent field yields `status: missing_evidence`. With local appraisal configuration, `result`
 contains the upstream appraisal unchanged, or `status: appraisal_error` with the
