@@ -15,7 +15,7 @@ confido-core = { package = "confido", git = "https://github.com/genxnetwork/conf
 ga4gh-extension-abi = { path = "../../extension-abi" }
 base64 = "0.23"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["raw_value"] }
 
 [build-dependencies]
 serde_json = "1"
@@ -25,3 +25,4 @@ ga4gh-lib = { path = "../../lib", default-features = false, features = ["rustls-
 tokio = { version = "1", features = ["macros", "rt"] }
 tempfile = "3"
 sha2 = "0.11"
+mockito = "1.7"

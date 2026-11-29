@@ -19,6 +19,7 @@ field on tasks, and a separate service that offers `GET /quota`.
 | [`src/cli.rs`](../examples/downstream-sdk/src/cli.rs), [`src/main.rs`](../examples/downstream-sdk/src/main.rs) | A binary with its own name, version, configuration file and token variable that adds subcommands to the SDK's CLI |
 | [`tests/downstream.rs`](../examples/downstream-sdk/tests/downstream.rs) | Tests of all three against a mock service |
 | [`examples/confido-appraise.rs`](../examples/downstream-sdk/examples/confido-appraise.rs) | Calls an installed Confido extension through the existing loader, carrying opaque input bytes without a Confido dependency |
+| [`examples/confido-service-info.rs`](../examples/downstream-sdk/examples/confido-service-info.rs) | Attaches a raw Service Info observer and reads per-endpoint extension records without an evidence model in the SDK |
 
 ## Dependencies
 

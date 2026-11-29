@@ -1,7 +1,7 @@
 //! One appraisal method over the existing C ABI; cryptography belongs to Confido.
 use base64::{engine::general_purpose::STANDARD, Engine};
 use ga4gh_extension_abi as abi;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::{
     ffi::c_void,
     panic::{catch_unwind, AssertUnwindSafe},
@@ -9,13 +9,14 @@ use std::{
 };
 
 const CAPABILITY: &[u8] = b"ga4gh.attestation.verifier";
+const OBSERVER: &[u8] = b"ga4gh.service-info.observer";
 const INVALID_INPUT: i32 = 1;
 const UNSUPPORTED_OPERATION: i32 = 2;
 const VERIFIER_FAILURE: i32 = 3;
 
 // This is Confido's existing verification-input-v2 envelope, not a second model
 // of Evidence. Its crate exposes the verification function but not this decoder.
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Input {
     schema_version: u32,
@@ -23,7 +24,7 @@ struct Input {
     policy: String,
     context: Context,
 }
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Inputs {
     report: String,
@@ -31,11 +32,46 @@ struct Inputs {
     vcek: String,
     reference: String,
 }
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Context {
     expected_nonce_base64: String,
     evaluation_unix_seconds: i64,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Configuration {
+    #[serde(default)]
+    appraisal: Option<Input>,
+}
+
+fn on_response(configuration: &Configuration, response: &[u8]) -> Result<Vec<u8>, i32> {
+    // RawValue preserves the exact embedded AttestationResponse JSON. The SDK
+    // does not know this field name or the Evidentia data model.
+    let fields: std::collections::BTreeMap<String, Box<serde_json::value::RawValue>> =
+        serde_json::from_slice(response).map_err(|_| INVALID_INPUT)?;
+    let Some(evidence) = fields.get("attestation") else {
+        return serde_json::to_vec(&serde_json::json!({"result":{"status":"missing_evidence"}}))
+            .map_err(|_| VERIFIER_FAILURE);
+    };
+    let result = if let Some(template) = &configuration.appraisal {
+        let mut input = template.clone();
+        // Only the report comes from the service. Policy, collateral/reference
+        // selection and expected context remain locally configured.
+        input.inputs.report = STANDARD.encode(evidence.get().as_bytes());
+        match appraise(&serde_json::to_vec(&input).map_err(|_| VERIFIER_FAILURE)?) {
+            Ok(result) => serde_json::from_slice::<serde_json::Value>(&result)
+                .map_err(|_| VERIFIER_FAILURE)?,
+            Err(status) => serde_json::json!({"status":"appraisal_error", "error_status":status}),
+        }
+    } else {
+        serde_json::json!({"status":"not_appraised"})
+    };
+    serde_json::to_vec(&serde_json::json!({"result":result, "artifacts":[{
+        "name":"evidence", "media_type":"application/json", "content":evidence.get()
+    }]}))
+    .map_err(|_| VERIFIER_FAILURE)
 }
 
 fn appraise(bytes: &[u8]) -> Result<Vec<u8>, i32> {
@@ -125,12 +161,9 @@ unsafe extern "C" fn create(
         instance.write(ptr::null_mut());
     }
     let result = catch_unwind(AssertUnwindSafe(|| -> Result<_, i32> {
-        let config: serde_json::Value =
+        let config: Configuration =
             serde_json::from_slice(unsafe { bytes(config)? }).map_err(|_| INVALID_INPUT)?;
-        if config.as_object().is_none_or(|value| !value.is_empty()) {
-            return Err(INVALID_INPUT);
-        }
-        Ok(Box::into_raw(Box::new(0u8)).cast::<c_void>())
+        Ok(Box::into_raw(Box::new(config)).cast::<c_void>())
     }));
     match result {
         Ok(Ok(value)) => {
@@ -161,13 +194,18 @@ unsafe extern "C" fn invoke(
         return INVALID_INPUT;
     }
     let result = catch_unwind(AssertUnwindSafe(|| {
-        if revision != 1
-            || unsafe { bytes(capability)? } != CAPABILITY
-            || unsafe { bytes(operation)? } != b"appraise"
-        {
+        if revision != 1 {
             return Err(UNSUPPORTED_OPERATION);
         }
-        appraise(unsafe { bytes(input)? })
+        match (unsafe { bytes(capability)? }, unsafe { bytes(operation)? }) {
+            (CAPABILITY, b"appraise") => appraise(unsafe { bytes(input)? }),
+            (OBSERVER, b"on_response") => {
+                on_response(unsafe { &*instance.cast::<Configuration>() }, unsafe {
+                    bytes(input)?
+                })
+            }
+            _ => Err(UNSUPPORTED_OPERATION),
+        }
     }));
     match result {
         Ok(Ok(reply)) => {
@@ -183,7 +221,7 @@ unsafe extern "C" fn invoke(
 unsafe extern "C" fn destroy(instance: *mut c_void) {
     if !instance.is_null() {
         unsafe {
-            drop(Box::from_raw(instance.cast::<u8>()));
+            drop(Box::from_raw(instance.cast::<Configuration>()));
         }
     }
 }

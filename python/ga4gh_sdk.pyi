@@ -210,6 +210,29 @@ class ServiceInfo:
         Args:
             py_config: The service's configuration.
         """
+    def with_observers(self, observers: list[ExtensionInstance]) -> ServiceInfo:
+        """Returns a reader with explicitly initialised Service Info observers.
+
+        Args:
+            observers: Trusted native instances negotiated for observer revision 1.
+
+        Returns:
+            A new reader sharing observation records with its clones.
+
+        Raises:
+            ValueError: An observer uses an unsupported interface revision.
+        """
+    def extension_records(self) -> list[dict]:
+        """Returns the latest opaque observer results and artifact metadata.
+
+        Results and artifact content may contain sensitive evidence. Temporary
+        paths remain valid while the reader retains the corresponding records.
+        An HTTP failure retains previous records with their original timestamps.
+
+        Returns:
+            Records with provider, endpoint, response digest, observation time,
+            result, safe error classification and artifacts with content and path.
+        """
     def get_service_info(self) -> str:
         """Reads the service info.
 

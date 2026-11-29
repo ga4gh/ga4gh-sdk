@@ -35,6 +35,59 @@ impl PyServiceInfo {
         Self::new(py_config)
     }
 
+    /// Returns a reader with explicitly initialised Service Info observers.
+    ///
+    /// Args:
+    ///     observers: Trusted native instances negotiated for observer revision 1.
+    ///
+    /// Returns:
+    ///     A new reader sharing observation records with its clones.
+    ///
+    /// Raises:
+    ///     ValueError: An observer uses an unsupported interface revision.
+    fn with_observers(
+        &self,
+        py: Python<'_>,
+        observers: Vec<Py<crate::utils::extensions::PyExtensionInstance>>,
+    ) -> PyResult<Self> {
+        let observers = observers
+            .iter()
+            .map(|o| o.borrow(py).inner().clone())
+            .collect();
+        let client = self.inner.clone();
+        py.detach(move || client.with_observers(observers))
+            .map(|inner| Self { inner })
+            .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))
+    }
+
+    /// Returns the latest opaque observer results and artifact metadata.
+    ///
+    /// Results and artifact content may contain sensitive evidence. Temporary
+    /// paths remain valid while the reader retains the corresponding records.
+    /// An HTTP failure retains previous records with their original timestamps.
+    ///
+    /// Returns:
+    ///     Records with provider, endpoint, response digest, observation time,
+    ///     result, safe error classification and artifacts with content and path.
+    fn extension_records(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let records: Vec<_> = self.inner.extension_records().iter().map(|r| {
+            let error = r.error.as_ref().map(|e| {
+                if let Some(native) = e.downcast_ref::<ga4gh_sdk::utils::extension::ExtensionError>() {
+                    serde_json::json!({"kind":format!("{:?}",native.kind), "status":native.status})
+                } else { serde_json::json!({"kind":"ObserverFailure"}) }
+            });
+            serde_json::json!({"provider":r.provider, "endpoint":r.endpoint,
+                "response_sha256":r.response_sha256,
+                "observed_at_unix_ms":r.observed_at.duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis(),
+                "result":r.result, "error":error,
+                "artifacts":r.artifacts.iter().map(|a| serde_json::json!({
+                    "name":a.name, "media_type":a.media_type, "content":a.content(),
+                    "temporary_path":a.path().to_string_lossy()
+                })).collect::<Vec<_>>()})
+        }).collect();
+        crate::utils::convert::to_python(py, &serde_json::json!(records))
+    }
+
     /// Reads the service info.
     ///
     /// Returns:

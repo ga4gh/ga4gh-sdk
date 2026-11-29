@@ -423,7 +423,10 @@ This suite uses native WES discovery; it makes no external-node/federation claim
 Run `make confido-extension`, then `make confido-python PYTHON=python` with the
 matching base SDK wheel installed. These exercise the same native method from
 Rust and Python using signed synthetic evidence and negative cases, without
-additional binding packages. See the [Confido guide](../extensions/confido/README.md#scope-and-checks)
+additional binding packages. Service Info tests cover exact embedded evidence,
+locally selected policy, private temporary-file ownership, missing evidence,
+observer failure and out-of-order responses; Python exercises the same discovery
+hook. See the [Confido guide](../extensions/confido/README.md#scope-and-checks)
 for fixture provenance, coverage and the distinction from TLS session binding.
 
 ## TRS public registries

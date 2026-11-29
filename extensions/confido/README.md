@@ -1,7 +1,7 @@
 # Confido extension
 
-`confido` registers one method, `appraise`, in capability
-`ga4gh.attestation.verifier` revision 1. It calls the actual
+`confido` exposes `appraise` in `ga4gh.attestation.verifier` revision 1 and
+`on_response` in `ga4gh.service-info.observer` revision 1. It calls the actual
 [Confido Verifier](https://github.com/genxnetwork/confido/tree/3c26765400eff0294bc59a9691189ea2e50b0073/verifier),
 pinned from `main` at `3c26765400eff0294bc59a9691189ea2e50b0073`.
 The existing SDK loader supplies installation, capability negotiation, instances
@@ -29,7 +29,8 @@ It has `schema_version: 2`, base64-encoded report, AMD chain, VCEK, reference an
 policy bytes, plus the caller's expected nonce and evaluation time. The evidence
 profile is `azure-snp-vtpm-ima/1`, wire version 1. The caller selects policy, trust
 anchors and reference values independently of the untrusted service response.
-Instance configuration is `{}`; verification inputs are supplied per call.
+Standalone calls use instance configuration `{}` and supply verification inputs
+per call. Service Info observers can instead use the local template below.
 
 The result is upstream's JSON `VerificationResult` unchanged: status, reason,
 checks, profile/version, evidence/policy/reference hashes, expected nonce,
@@ -74,11 +75,66 @@ result = json.loads(reply)
 print(result["status"])
 ```
 
-Hosts can also use `ExtensionManager::from_configuration` to select configured
-extensions, then find instances exposing this capability at their appraisal hook.
-The integration test exercises that path. `required: true` enforces successful
-initialisation; the host still interprets each appraisal result. The manager and
-base SDK do not parse TEE reports or vTPM quotes.
+## Observe Service Info
+
+Attach explicitly initialised observer instances with `ServiceInfo::with_observers`
+in Rust or `ServiceInfo.with_observers` in Python. Instances can be selected using
+`ExtensionManager::from_configuration` in Rust. `required: true` enforces instance
+initialisation; interpreting appraisal results remains the application's job.
+
+The SDK passes the entire raw response to `on_response`. The Confido **adapter**
+extracts the top-level `attestation` additional property; its value is the existing
+Evidentia `AttestationResponse` JSON, including TEE report, vTPM quote and
+certificate. This is our extension field, not a field defined by GA4GH. The
+Verifier core receives only the extracted evidence. The SDK knows neither this
+field name nor a TEE/vTPM model. Exact JSON bytes inside `attestation` are preserved.
+
+Configure the observer with `{"appraisal": <local verification-input-v2 template>}`.
+Only `inputs.report` is replaced with the service's evidence. All other inputs,
+policy, expected nonce and evaluation time come from this local template. It uses
+the same existing upstream format; configuration must not be adopted from the
+peer. To change policy or expected context, create a new instance/reader. The
+observer does not issue challenges or infer freshness from a published report.
+
+With configuration `{}`, evidence is collected with `status: not_appraised`.
+An absent field yields `status: missing_evidence`. With a local template, `result`
+contains the upstream appraisal unchanged, or `status: appraisal_error` with the
+native `error_status` when appraisal cannot run. It never substitutes the
+service's identity, policy or context for local expectations.
+
+The [Rust discovery example](../../examples/downstream-sdk/examples/confido-service-info.rs)
+loads a trusted configured observer. Python uses the same native instance:
+
+```python
+from ga4gh_sdk import Configuration, ServiceInfo
+
+resolved = manager.resolve("confido", capabilities={"ga4gh.service-info.observer": [1]})
+configuration = json.dumps({"appraisal": json.loads(Path("local-template.json").read_bytes())}).encode()
+observer = manager.create_instance(resolved, configuration)
+reader = ServiceInfo(Configuration("https://service.example/tes/v1/")).with_observers([observer])
+reader.get_service_info()
+record, = reader.extension_records()
+status = record["result"]["status"] if record["result"] else record["error"]
+```
+
+`extension_records()` retains opaque results and UTF-8 artifacts in memory,
+associated with the actual requested endpoint, exact response digest and local
+observation time. Evidence also lives in private temporary files; artifact labels
+never become paths. Rust records retain those files until their last owner is
+dropped. Python paths live until the reader replaces or releases the record.
+Default record diagnostics exclude evidence and result contents.
+
+Missing evidence or observer failure replaces an older appraisal; an older
+overlapping request cannot overwrite a newer observation. HTTP failures retain
+previous records and their original timestamps. Records are advisory observations,
+not cached permission to send traffic. Observers are opt-in on the `ServiceInfo`
+reader; TES/WES discovery and the CLI do not implicitly load extensions.
+
+The generic hook contract is raw UTF-8 response bytes in and JSON
+`{"result": <opaque JSON>, "artifacts": [{"name": "label", "media_type": "application/json", "content": "UTF-8 text"}]}`
+out. `artifacts` defaults to empty. The host bounds replies to 16 MiB and 16
+artifacts, performs native work and file I/O off the async executor, and stores
+invocation/protocol/storage failures separately from opaque appraisal results.
 
 ## Scope and checks
 
@@ -89,7 +145,7 @@ profiles are advertised, and a `verify_bound` call fails as unsupported. A
 verified appraisal cannot authorise protected traffic. Verifier integration and
 [TLS session binding (#73)](https://github.com/ga4gh/ga4gh-sdk/issues/73) are parallel
 work streams under [attested TLS (#71)](https://github.com/ga4gh/ga4gh-sdk/issues/71).
-Automatic service-info extraction is a separate evidence-source adapter.
+The Service Info observer supplies the GA4GH evidence-source integration.
 
 The Verifier evaluates enrolled SNP platform policy and vTPM/IMA evidence; its
 result lists coverage and limitations. It does not establish independent

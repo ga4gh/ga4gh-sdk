@@ -252,6 +252,11 @@ impl ExtensionInstance {
         &self.inner.capabilities
     }
 
+    /// Validated descriptor of the native provider retained by this instance.
+    pub fn descriptor(&self) -> &ExtensionDescriptor {
+        self.inner.module.descriptor()
+    }
+
     /// Invokes a negotiated capability and copies the plugin result into host memory.
     /// Error payloads are retained explicitly and excluded from default diagnostics.
     pub fn invoke(

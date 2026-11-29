@@ -4,13 +4,16 @@
 /// The Service Info 1.0 models, generated from its OpenAPI specification.
 #[allow(missing_docs)]
 pub mod models;
+mod observer;
 use crate::utils::configuration::Configuration;
 use crate::utils::transport::Transport;
+pub use observer::{ExtensionArtifact, ExtensionRecord, OBSERVER_CAPABILITY};
 
 /// A client that reads a service's service info.
 #[derive(Clone)]
 pub struct ServiceInfo {
     transport: Transport,
+    observers: Option<std::sync::Arc<observer::Observers>>,
 }
 
 impl ServiceInfo {
@@ -27,8 +30,48 @@ impl ServiceInfo {
         let transport = Transport::new(config);
         let instance = ServiceInfo {
             transport: transport.clone(),
+            observers: None,
         };
         Ok(instance)
+    }
+
+    /// Attaches explicitly initialised native observers to this reader.
+    /// Observers receive each raw response in `on_response`, outside the manager.
+    /// Other capabilities are ignored; incompatible observer revisions fail.
+    /// Calls are advisory: failures are stored in [`Self::extension_records`],
+    /// and do not authorise or block subsequent service traffic.
+    pub fn with_observers(
+        mut self,
+        instances: Vec<crate::utils::extension::ExtensionInstance>,
+    ) -> crate::Result<Self> {
+        self.observers = Some(std::sync::Arc::new(observer::Observers::new(instances)?));
+        Ok(self)
+    }
+
+    /// Latest records from attached observers, retaining artifacts and their files.
+    /// Missing evidence and observer failures replace previous appraisals. Clones
+    /// share records; older overlapping requests cannot overwrite newer ones.
+    /// An HTTP failure retains the previous records with their original timestamps.
+    pub fn extension_records(&self) -> Vec<std::sync::Arc<ExtensionRecord>> {
+        self.observers
+            .as_ref()
+            .map_or_else(Vec::new, |o| o.records())
+    }
+
+    async fn read(&self, endpoint: &str) -> crate::Result<String> {
+        let sequence = self.observers.as_ref().map(|o| o.begin());
+        let body = fetch_raw(&self.transport, endpoint).await?;
+        if let (Some(observers), Some(sequence)) = (&self.observers, sequence) {
+            let observers = observers.clone();
+            let response = body.clone();
+            let endpoint = self.transport.endpoint(endpoint)?.to_string();
+            tokio::task::spawn_blocking(move || {
+                observers.observe(sequence, endpoint, response.as_bytes())
+            })
+            .await
+            .map_err(crate::Error::other)?;
+        }
+        Ok(body)
     }
 
     /// Retrieves the service information.
@@ -60,8 +103,10 @@ impl ServiceInfo {
     /// within the `discovery` limit of the configuration's
     /// [`Timeouts`](crate::utils::timeouts::Timeouts). It decodes and fails as
     /// [`Self::get`] does.
+    /// The discovery timeout bounds the network fetch; attached observers run
+    /// afterwards on a blocking worker and are not cancelled by that timeout.
     pub async fn get_at(&self, endpoint: &str) -> crate::Result<models::Service> {
-        fetch(&self.transport, endpoint).await
+        Ok(serde_json::from_str(&self.read(endpoint).await?)?)
     }
 
     /// Retrieves the response body of `service-info` as received, within the
@@ -70,7 +115,7 @@ impl ServiceInfo {
     /// Callers that print or store the service info use it to keep the
     /// server's JSON text, such as the spelling of large numbers.
     pub async fn get_raw(&self) -> crate::Result<String> {
-        fetch_raw(&self.transport, "service-info").await
+        self.read("service-info").await
     }
 }
 

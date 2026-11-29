@@ -5,14 +5,67 @@ import json
 import os
 from pathlib import Path
 import tempfile
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from ga4gh_sdk import ExtensionError, ExtensionManager
+from ga4gh_sdk import Configuration, ExtensionError, ExtensionManager, ServiceInfo
 
 CAPABILITY = "ga4gh.attestation.verifier"
 
 
 class ConfidoIntegration(unittest.TestCase):
+    def test_service_info_observer_stores_evidence_and_replaces_missing_status(self):
+        envelope = json.loads(Path(__file__).with_name("synthetic.json").read_bytes())
+        evidence = json.loads(base64.b64decode(envelope["inputs"]["report"]))
+        document = {"id":"peer-id", "name":"service", "version":"1",
+                    "type":{"group":"g","artifact":"tes","version":"1"},
+                    "organization":{"name":"o","url":"https://o.example"}, "attestation":evidence}
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                body = json.dumps(document).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever)
+        thread.start()
+        try:
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                manager = ExtensionManager(str(root / "registry.json"), str(root / "installed"))
+                manager.install(os.environ["GA4GH_CONFIDO_MANIFEST"])
+                manager.enable("confido")
+                capability = "ga4gh.service-info.observer"
+                resolved = manager.resolve("confido", capabilities={capability:[1]})
+                observer = manager.create_instance(resolved, json.dumps({"appraisal":envelope}).encode())
+                endpoint = f"http://127.0.0.1:{server.server_port}"
+                reader = ServiceInfo(Configuration(endpoint)).with_observers([observer])
+                reader.get_service_info()
+                record, = reader.extension_records()
+                self.assertEqual(record["endpoint"], endpoint + "/service-info")
+                self.assertIsNone(record["error"])
+                self.assertEqual(record["result"]["status"], "verified")
+                self.assertEqual(json.loads(record["artifacts"][0]["content"]), evidence)
+                path = Path(record["artifacts"][0]["temporary_path"])
+                self.assertEqual(path.read_text(), record["artifacts"][0]["content"])
+                del document["attestation"]
+                reader.get_service_info()
+                latest, = reader.extension_records()
+                self.assertEqual(latest["result"]["status"], "missing_evidence")
+                self.assertEqual(latest["artifacts"], [])
+                self.assertFalse(path.exists())
+        finally:
+            server.shutdown()
+            thread.join()
+            server.server_close()
+
     def test_native_appraisal_and_rust_parity(self):
         cases = json.loads(Path(os.environ["GA4GH_CONFIDO_PARITY"]).read_bytes())
         with tempfile.TemporaryDirectory() as directory:
