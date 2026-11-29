@@ -7,4 +7,4 @@ license-file.workspace = true
 repository.workspace = true
 
 [dependencies]
-ga4gh-extension-abi = { path = "../extension-abi", version = "0.1.1" }
+ga4gh-extension-abi.workspace = true

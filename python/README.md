@@ -23,6 +23,9 @@ example on musl-based Linux such as Alpine or with an older glibc, pip builds
 the bindings from the sdist, which needs the prerequisites below. See the
 [release guide](../docs/releasing.md) for the publication process.
 
+See [dependency management](../docs/dependency-management.md) for the shared
+workspace, locked tooling and dependency updates.
+
 ## Prerequisites
 
 To build the bindings from source:
@@ -42,7 +45,7 @@ the import:
 cd python
 python3 -m venv .venv
 . .venv/bin/activate
-python -m pip install 'maturin>=1.7,<2'
+python ../utils/dependencies/manage.py setup --group test --group build
 maturin develop --locked
 python -c 'from ga4gh_sdk import TES; print(TES.__name__)'
 ```
@@ -66,10 +69,9 @@ installed on CPython 3.11 and newer on the same platform.
 
 ## Running Tests
 
-After `maturin develop`, install pytest and run the Python binding tests with:
+After the shared setup and `maturin develop`, run the Python binding tests with:
 
 ```bash
-python -m pip install pytest
 pytest
 ```
 

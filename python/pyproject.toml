@@ -39,27 +39,6 @@ tests = [
     "pytest",
 ]
 
-# Not needed by the bindings: the tools that build the repository's
-# documentation site (`mkdocs.yml`) on Read the Docs (`.readthedocs.yaml`)
-# and in CI (`docs` job). Install them with
-# `python -m pip install --group python/pyproject.toml:docs` (pip 25.1 or
-# later). Exact versions of the packages that `mkdocs.yml` uses, as for the
-# other tools of CI, so that their upgrades, which may add warnings that
-# fail the strict build, are deliberate (their own dependencies are not
-# pinned). Review each pinned-tool update explicitly. Pytest runs the
-# tests in `docs/` (the build's hooks and the Python API reference);
-# mkdocstrings formats the signatures of the Python API reference with Ruff
-[dependency-groups]
-docs = [
-    "mkdocs==1.6.1",
-    "mkdocs-material==9.8.2",
-    "mkdocstrings==1.0.8",
-    "mkdocstrings-python==2.0.11",
-    "pymdown-extensions==13.1.2",
-    "pytest==9.2.0",
-    "ruff==0.17.6",
-]
-
 [tool.maturin]
 bindings = "pyo3"
 module-name = "ga4gh_sdk"

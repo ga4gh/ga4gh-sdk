@@ -341,8 +341,7 @@ in a downstream repository; the workspace commands such as `make check`
 leave it out. It has no lockfile of its own: the target copies the repository's
 `Cargo.lock` into it, lets Cargo add the example's own entry, and fails if
 any other package isn't locked at a version and source from the root
-lockfile, except for the local `ga4gh-workflow` package whose version is
-checked against the provider workspace lockfile. The example thus builds with the SDK's dependency versions; a
+lockfile. The example thus builds with the SDK's dependency versions; a
 dependency that only the example needs must be added to the workspace
 first. Without `make downstream`, Cargo resolves the example's dependencies
 afresh.

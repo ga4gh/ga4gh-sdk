@@ -1,7 +1,7 @@
 """Tests of the MkDocs hooks (`docs/hooks.py`).
 
 Run them with `python3 -m pytest docs/test_hooks.py`, with the `docs`
-dependency group of `python/pyproject.toml` installed.
+locked docs group of the root Python workspace installed.
 """
 
 from __future__ import annotations

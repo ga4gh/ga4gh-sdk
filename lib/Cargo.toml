@@ -11,51 +11,48 @@ readme.workspace = true
 license-file.workspace = true
 
 [dependencies]
-ga4gh-extension-abi = { path = "../extension-abi", version = "0.1.0" }
-semver = { version = "1", features = ["serde"] }
-tokio = { version = "1", features = ["full"] }
-serde = { version = "^1.0.181", features = ["derive"] }
-serde_derive = "^1.0.181"
-serde_json = "^1.0"
-figment = { version = "0.10.19", features = ["json", "env"] }
-tempfile = "3.2"
-uuid = { version = "^1.0", features = ["serde", "v4"] }
-log = "0.4"
-env_logger = "0.11"
-once_cell = "1.8.0"
-url = "2.5.2"
-async-trait = "0.1.81"
-dirs = "7.0.0"
-tokio-util = { version = "0.7", features = ["rt", "io"] }
-httpdate = "1"
-sha2 = "0.11"
-futures-util = "0.3"
+ga4gh-extension-abi.workspace = true
+semver = { workspace = true, features = ["serde"] }
+tokio = { workspace = true, features = ["full"] }
+serde = { workspace = true, features = ["derive"] }
+serde_derive.workspace = true
+serde_json.workspace = true
+figment = { workspace = true, features = ["json", "env"] }
+tempfile.workspace = true
+uuid = { workspace = true, features = ["serde", "v4"] }
+log.workspace = true
+env_logger.workspace = true
+once_cell.workspace = true
+url.workspace = true
+async-trait.workspace = true
+dirs.workspace = true
+tokio-util = { workspace = true, features = ["rt", "io"] }
+httpdate.workspace = true
+sha2.workspace = true
+futures-util.workspace = true
 # Maintained fork of serde_yaml; keep the existing Rust import path.
-serde_yaml = { package = "yaml_serde", version = "0.10" }
-percent-encoding = "2"
-libloading = "0.9.1"
+serde_yaml.workspace = true
+percent-encoding.workspace = true
+libloading.workspace = true
 
-num-bigint = { version = "0.5", optional = true }
-num-rational = { version = "0.4", default-features = false, features = ["std"], optional = true }
-jsonschema = { version = "0.63", default-features = false, optional = true }
+num-bigint = { workspace = true, optional = true }
+num-rational = { workspace = true, features = ["std"], optional = true }
+jsonschema = { workspace = true, optional = true }
 
 # `charset`, `http2` and `system-proxy` keep what reqwest 0.11 always did:
 # decode response text by its charset, offer HTTP/2 and use the system proxy
 # settings of macOS and Windows. The TLS backend comes from the features below.
-[dependencies.reqwest]
-version = "0.12"
-default-features = false
-features = ["json", "multipart", "stream", "charset", "http2", "system-proxy"]
+reqwest = { workspace = true, features = ["json", "multipart", "stream", "charset", "http2", "system-proxy"] }
 
 [dev-dependencies]
-ga4gh-extension-protocol = { path = "../extension-protocol", version = "0.1.1" }
-cc = "1"
+ga4gh-extension-protocol.workspace = true
+cc.workspace = true
 # Polls a reqwest body directly, for a body error in the tests of `error.rs`
-http-body-util = "0.1"
-mockito = "1.7"
-mockall = "0.15.0"
-tempfile = "3.2"
-tokio = { version = "1", features = ["test-util"] }
+http-body-util.workspace = true
+mockito.workspace = true
+mockall.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
 
 [lib]
 name = "ga4gh_sdk"

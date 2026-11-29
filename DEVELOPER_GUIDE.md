@@ -200,7 +200,7 @@ Build the bindings into a virtual environment and run their tests:
 cd python
 python3 -m venv .venv
 . .venv/bin/activate
-python -m pip install 'maturin>=1.7,<2' pytest
+python ../utils/dependencies/manage.py setup --group test --group build
 maturin develop --locked
 python -m pytest
 ```
@@ -221,8 +221,7 @@ Rust API reference. Build it as CI does:
 ```sh
 python3 -m venv .venv
 . .venv/bin/activate
-python -m pip install --upgrade 'pip>=25.1'
-python -m pip install --group python/pyproject.toml:docs
+python utils/dependencies/manage.py setup --group docs
 python -m pytest docs/test_hooks.py
 make site
 ```
@@ -280,6 +279,9 @@ Follow the existing services. For an API named `<api>`:
 Services that only extend a GA4GH API, or that are not GA4GH APIs, can also
 live in a separate crate that builds on this SDK; see
 [Build on this SDK](docs/downstream.md).
+
+Read [dependency management](docs/dependency-management.md) for workspace
+ownership, locked tools, updates and adding packages or language bindings.
 
 ## Contribute a change
 

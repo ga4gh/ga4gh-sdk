@@ -12,11 +12,9 @@ build:
     # As in CI's `docs` job
     python: "3.13"
   jobs:
-    # The `docs` dependency group of `python/pyproject.toml`; pip installs
-    # dependency groups since 25.1
+    # Same locked tool setup as CI; no SDK binding is built for documentation.
     install:
-      - python -m pip install --upgrade "pip>=25.1"
-      - python -m pip install --group "python/pyproject.toml:docs"
+      - python utils/dependencies/manage.py setup --group docs
     # The Rust API reference (`target/doc/`), which `docs/hooks.py` adds to
     # the site, as `make site` does, failing on unsuppressed rustdoc warnings. rustup
     # is pinned by its checksum (by hand: Dependabot doesn't bump it); it

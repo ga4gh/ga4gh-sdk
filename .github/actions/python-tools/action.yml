@@ -1,0 +1,28 @@
+name: Locked Python tools
+description: Install selected root uv groups without installing workspace packages
+inputs:
+  groups:
+    description: Space-separated repository dependency groups
+    required: true
+outputs:
+  maturin-version:
+    description: The Maturin version selected by uv.lock
+    value: ${{ steps.setup.outputs.maturin-version }}
+runs:
+  using: composite
+  steps:
+    - id: setup
+      shell: bash
+      env:
+        DEPENDENCY_GROUPS: ${{ inputs.groups }}
+      run: |
+        python - <<'PYTHON'
+        import os
+        import subprocess
+        import sys
+        groups = os.environ['DEPENDENCY_GROUPS'].split()
+        command = [sys.executable, 'utils/dependencies/manage.py', 'setup']
+        for group in groups:
+            command += ['--group', group]
+        subprocess.run(command, check=True)
+        PYTHON

@@ -6,6 +6,7 @@ SHELL := bash
 .SHELLFLAGS := -eu -o pipefail -c
 
 CARGO ?= cargo
+UV ?= uv
 PRE_COMMIT ?= pre-commit
 MKDOCS ?= mkdocs
 
@@ -27,11 +28,6 @@ COVERAGE_ENV = coverage_env="$$($(CARGO) llvm-cov show-env --sh)" && eval "$$cov
 
 # Example crate with its own workspace (see docs/downstream.md)
 DOWNSTREAM_DIR ?= examples/downstream-sdk
-# Lists the packages of a lockfile as "name version source", sorted
-LOCK_PACKAGES = awk '/^\[\[package\]\]/ {if (n != "") print n, v, s; n = v = s = ""} \
-	/^name = / {n = $$3} /^version = / {v = $$3} /^source = / {s = $$3} \
-	END {if (n != "") print n, v, s}' $(1) | tr -d '"' | sort
-DOWNSTREAM_LISTS = $(DOWNSTREAM_DIR)/target/lockfile-check
 
 .DEFAULT_GOAL := help
 
@@ -59,7 +55,7 @@ clippy: ## Run Clippy on all targets
 
 lint: fmt-check clippy ## Check formatting and run Clippy
 
-check: lint build test ## Run the standard checks from AGENTS.md
+check: dependency-check lint build test ## Run the standard checks from AGENTS.md
 
 .PHONY: extension-package-tests
 extension-package-tests: ## Test shared native extension packaging without building providers
@@ -70,6 +66,9 @@ OBSERVER_PACKAGE := $(abspath target/observer-package)
 
 .PHONY: observer-protocol
 observer-protocol: ## Exercise a standalone observer using only protocol and runtime dependencies
+	cp Cargo.lock $(OBSERVER_DIR)/Cargo.lock
+	$(CARGO) metadata --manifest-path $(OBSERVER_DIR)/Cargo.toml --format-version 1 > /dev/null
+	$(PYTHON) utils/dependencies/check.py --consumer $(OBSERVER_DIR)
 	$(CARGO) fmt --manifest-path $(OBSERVER_DIR)/Cargo.toml --all --check
 	CARGO_TARGET_DIR=$(abspath target) $(CARGO) clippy --locked --manifest-path $(OBSERVER_DIR)/Cargo.toml --all-targets -- -D warnings
 	@observer_tree=$$($(CARGO) tree --locked --manifest-path $(OBSERVER_DIR)/Cargo.toml -e normal,build --prefix none); if grep -Eq '^(ga4gh-lib|ga4gh-cli|confido) ' <<< "$$observer_tree"; then echo 'Observer example depends on the SDK or Verifier' >&2; exit 1; fi
@@ -81,10 +80,10 @@ observer-protocol: ## Exercise a standalone observer using only protocol and run
 workflow-extension: extension-package-tests ## Package and test the workflow provider independently of the CLI
 	python3 -B -m unittest discover -s extensions/workflow -p 'test_package.py'
 	$(CARGO) fmt --manifest-path extensions/workflow/Cargo.toml --all --check
-	CARGO_TARGET_DIR=$(abspath target) $(CARGO) clippy --locked --manifest-path extensions/workflow/Cargo.toml --workspace --all-targets -- -D warnings
-	CARGO_TARGET_DIR=$(abspath target) $(CARGO) build --locked --manifest-path extensions/workflow/Cargo.toml
-	GA4GH_WORKFLOW_LIB_DIR=$(abspath target/debug) CARGO_TARGET_DIR=$(abspath target) $(CARGO) test --locked --manifest-path extensions/workflow/Cargo.toml --test native_prepare
-	CARGO_TARGET_DIR=$(abspath target) $(CARGO) test --locked --manifest-path extensions/workflow/Cargo.toml --lib --test prepare_contract
+	CARGO_TARGET_DIR=$(abspath target) $(CARGO) clippy --locked -p ga4gh-workflow-extension --features native-extension-tests --all-targets -- -D warnings
+	CARGO_TARGET_DIR=$(abspath target) $(CARGO) build --locked -p ga4gh-workflow-extension
+	GA4GH_WORKFLOW_LIB_DIR=$(abspath target/debug) CARGO_TARGET_DIR=$(abspath target) $(CARGO) test --locked -p ga4gh-workflow-extension --features native-extension-tests --test native_prepare
+	CARGO_TARGET_DIR=$(abspath target) $(CARGO) test --locked -p ga4gh-workflow-extension --lib --test prepare_contract
 	CARGO_TARGET_DIR=$(abspath target) python3 extensions/workflow/package.py --debug target/workflow-package
 	cmp extensions/workflow/README.md target/workflow-package/README.md
 	$(MAKE) workflow-rust-binding
@@ -94,8 +93,9 @@ workflow-extension: extension-package-tests ## Package and test the workflow pro
 
 .PHONY: workflow-rust-binding workflow-bindings
 workflow-rust-binding:
+	$(CARGO) clippy --locked -p ga4gh-workflow --features native-extension-tests --all-targets -- -D warnings
 	@features=$$($(CARGO) tree --locked --manifest-path extensions/workflow/Cargo.toml -p ga4gh-workflow -e normal,build -i ga4gh-lib --depth 0 --format '{f}') && case ",$$features," in *,workflow-contracts,*) echo 'Typed binding enables workflow implementation' >&2; exit 1;; esac
-	GA4GH_WORKFLOW_MANIFEST=$(abspath target/workflow-package/manifest.json) GA4GH_WORKFLOW_PARITY=$(abspath target/workflow-parity.json) CARGO_TARGET_DIR=$(abspath target) $(CARGO) test --locked --manifest-path extensions/workflow/Cargo.toml -p ga4gh-workflow
+	GA4GH_WORKFLOW_MANIFEST=$(abspath target/workflow-package/manifest.json) GA4GH_WORKFLOW_PARITY=$(abspath target/workflow-parity.json) CARGO_TARGET_DIR=$(abspath target) $(CARGO) test --locked -p ga4gh-workflow --features native-extension-tests
 
 workflow-bindings: ## Compare installed Rust and Python clients against the same native artifact
 	CARGO_TARGET_DIR=$(abspath target) python3 extensions/workflow/package.py --debug target/workflow-package
@@ -135,15 +135,7 @@ downstream: ## Check, lint and test the downstream example crate
 	@# have a version and source from the root lockfile
 	$(CARGO) metadata --manifest-path $(DOWNSTREAM_DIR)/Cargo.toml \
 		--format-version 1 > /dev/null
-	mkdir -p $(DOWNSTREAM_LISTS)
-	{ $(call LOCK_PACKAGES,Cargo.lock); $(call LOCK_PACKAGES,extensions/workflow/Cargo.lock) | awk '$$1 == "ga4gh-workflow" && NF == 2'; } | sort -u > $(DOWNSTREAM_LISTS)/root.txt
-	$(call LOCK_PACKAGES,$(DOWNSTREAM_DIR)/Cargo.lock) > $(DOWNSTREAM_LISTS)/example.txt
-	grep -q '^ga4gh-lib ' $(DOWNSTREAM_LISTS)/root.txt
-	@extra=$$(comm -13 $(DOWNSTREAM_LISTS)/root.txt $(DOWNSTREAM_LISTS)/example.txt \
-		| awk '$$1 != "downstream-sdk"'); \
-	if [ -n "$$extra" ]; then \
-		echo "Packages not in the root Cargo.lock:"; echo "$$extra"; exit 1; \
-	fi
+	$(PYTHON) utils/dependencies/check.py --consumer $(DOWNSTREAM_DIR)
 	$(CARGO) fmt --manifest-path $(DOWNSTREAM_DIR)/Cargo.toml --check
 	$(CARGO) clippy --manifest-path $(DOWNSTREAM_DIR)/Cargo.toml --all-targets \
 		--locked -- -D warnings
@@ -169,3 +161,17 @@ models: ## Regenerate the OpenAPI models (see docs/autogenerate_OAI_models.md)
 
 pre-commit: ## Run all pre-commit hooks on all files
 	$(PRE_COMMIT) run --all-files
+
+.PHONY: dependency-check dependency-update
+
+dependency-check: ## Check workspace ownership, locks and generated build constraints
+	$(PYTHON) utils/dependencies/check.py
+	$(CARGO) metadata --locked --format-version 1 > /dev/null
+	$(UV) lock --check
+	$(PYTHON) utils/dependencies/manage.py constraints --check
+	$(PYTHON) -m unittest discover -s utils/dependencies -p 'test_*.py'
+
+dependency-update: ## Deliberately update both ecosystems; review the diff and run checks
+	$(CARGO) update
+	$(UV) lock --upgrade
+	$(PYTHON) utils/dependencies/manage.py constraints

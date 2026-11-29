@@ -4,6 +4,11 @@ Read the [root guide](../AGENTS.md) and the [Python bindings guide](README.md).
 This file applies to work under `python/` and to review of Rust SDK changes that
 may affect Python users.
 
+Read [dependency management](../docs/dependency-management.md) when starting or
+resuming work. Keep repository tools in the root groups/lock, package metadata
+with its distribution, and use the common setup/build constraints. New Python
+packages join the shared workspace and installed-artifact checks.
+
 ## Keep the supported API explicit
 
 The PyO3 wrappers are maintained by hand. New Rust methods and generated models

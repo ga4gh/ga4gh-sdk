@@ -33,6 +33,14 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+      - uses: ./.github/actions/python-tools
+        with:
+          groups: test build
+      - name: Check dependency policy and locks
+        run: make dependency-check PYTHON=python
       - name: Test native extension packaging
         run: make extension-package-tests
       - name: Run unit and documentation tests
@@ -80,10 +88,6 @@ jobs:
           tool: cargo-deny@0.20.2
       - name: Check advisories
         run: cargo deny --locked check advisories
-      - name: Check observer example lockfile
-        run: cargo deny --manifest-path examples/native-observer/Cargo.toml --config "$PWD/deny.toml" --locked check advisories
-      - name: Check workflow provider lockfile
-        run: cargo deny --manifest-path extensions/workflow/Cargo.toml --config "$PWD/deny.toml" --locked check advisories
 
   python:
     name: Python tests (Python ${{ matrix.python }})
@@ -99,8 +103,9 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
-      - name: Install Maturin and pytest
-        run: python -m pip install 'maturin==1.16.0' 'pytest==9.0.3'
+      - uses: ./.github/actions/python-tools
+        with:
+          groups: test build
       - name: Build and install the bindings
         working-directory: python
         run: |
@@ -115,7 +120,8 @@ jobs:
           CARGO_PROFILE_DEV_DEBUG: '0'
           CARGO_PROFILE_TEST_DEBUG: '0'
         run: |
-          python -m pip install --no-deps ./extensions/workflow/bindings/python
+          uv build --package ga4gh-workflow --build-constraint utils/dependencies/build-constraints.txt --out-dir "$RUNNER_TEMP/workflow-dist"
+          python -m pip install --no-deps "$RUNNER_TEMP"/workflow-dist/*.whl
           make workflow-bindings PYTHON=python
 
   # Build the full release matrix after merges to main and on manual dispatch.
@@ -164,7 +170,7 @@ jobs:
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch || -z "$BASE_SHA" ]]; then
             run_suite=true
           else
-            common=(.github/workflows/ci.yml Cargo.toml Cargo.lock lib/Cargo.toml rust-toolchain.toml)
+            common=(.github/workflows/ci.yml .github/actions/python-tools pyproject.toml uv.lock utils/dependencies Cargo.toml Cargo.lock lib/Cargo.toml rust-toolchain.toml)
             if [[ "$SUITE" == funnel ]]; then
               paths=("${common[@]}" run-integration-tests.sh lib/src/clients/tes/
                 lib/src/clients/serviceinfo/ lib/src/utils/ lib/src/clients/mod.rs
@@ -250,8 +256,9 @@ jobs:
         with:
           python-version: '3.11'
       # The versions of the `python` job
-      - name: Install Maturin and pytest
-        run: python -m pip install 'maturin==1.16.0' 'pytest==9.0.3'
+      - uses: ./.github/actions/python-tools
+        with:
+          groups: test build
       - name: Test SDK authoring tools and report filter
         run: python -m pytest utils
       - name: Measure coverage
@@ -329,9 +336,9 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      # Not bumped by Dependabot (no Python manifest); update manually
-      - name: Install pre-commit
-        run: python -m pip install 'pre-commit==4.7.0'
+      - uses: ./.github/actions/python-tools
+        with:
+          groups: dev
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/pre-commit
@@ -356,10 +363,9 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
-      - name: Install MkDocs
-        run: |
-          python -m pip install --upgrade 'pip>=25.1'
-          python -m pip install --group python/pyproject.toml:docs
+      - uses: ./.github/actions/python-tools
+        with:
+          groups: docs
       - name: Install toolchain
         run: rustup toolchain install
       - name: Test hooks and API reference
