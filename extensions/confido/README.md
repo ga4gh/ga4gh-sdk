@@ -53,6 +53,8 @@ ga4gh-cli extension add target/confido-package/manifest.json
 ga4gh-cli extension enable confido
 ```
 
+The build wrapper delegates to the SDK's [shared packaging helper](../../docs/extensions.md#package-a-native-provider), supplying Confido's Cargo package and library target.
+
 Build prerequisites are the repository's Rust toolchain and Python 3. This creates
 a target-specific C ABI v1 library and a manifest with its SHA-512 digest.
 Loading it executes trusted native code with the host application's privileges.

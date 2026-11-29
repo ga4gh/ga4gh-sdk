@@ -106,7 +106,8 @@ CONFIDO_TARGET := $(abspath extensions/confido/target)
 CONFIDO_ENV = GA4GH_CONFIDO_MANIFEST=$(CONFIDO_TARGET)/package/manifest.json GA4GH_CONFIDO_PARITY=$(CONFIDO_TARGET)/parity.json
 
 .PHONY: confido-extension confido-python
-confido-extension: ## Package and test the Confido appraisal method through the existing loader
+confido-extension: extension-package-tests ## Package and test the Confido appraisal method through the existing loader
+	python3 -B -m unittest discover -s extensions/confido -p 'test_package.py'
 	$(CARGO) fmt --manifest-path extensions/confido/Cargo.toml --all --check
 	$(CARGO) clippy --locked --manifest-path extensions/confido/Cargo.toml --all-targets -- -D warnings
 	CARGO_TARGET_DIR=$(CONFIDO_TARGET) python3 extensions/confido/package.py --debug $(CONFIDO_TARGET)/package
