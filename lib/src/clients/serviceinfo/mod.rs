@@ -52,6 +52,8 @@ impl ServiceInfo {
     /// Missing evidence and observer failures replace previous appraisals. Clones
     /// share records; older overlapping requests cannot overwrite newer ones.
     /// An HTTP failure retains the previous records with their original timestamps.
+    /// At most 16 recently started endpoints are retained. Caller-held records
+    /// keep their artifacts alive independently of cache eviction.
     pub fn extension_records(&self) -> Vec<std::sync::Arc<ExtensionRecord>> {
         self.observers
             .as_ref()
@@ -65,7 +67,15 @@ impl ServiceInfo {
         } else {
             None
         };
-        let body = fetch_raw(&self.transport, endpoint).await?;
+        let body = match fetch_raw(&self.transport, endpoint).await {
+            Ok(body) => body,
+            Err(error) => {
+                if let Some((observers, sequence, endpoint)) = &observation {
+                    observers.fetch_failed(*sequence, endpoint);
+                }
+                return Err(error);
+            }
+        };
         if let Some((observers, sequence, endpoint)) = observation {
             let response = body.clone();
             tokio::task::spawn_blocking(move || {

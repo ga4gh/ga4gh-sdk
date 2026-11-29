@@ -29,6 +29,8 @@ It has `schema_version: 2`, base64-encoded report, AMD chain, VCEK, reference an
 policy bytes, plus the caller's expected nonce and evaluation time. The evidence
 profile is `azure-snp-vtpm-ima/1`, wire version 1. The caller selects policy, trust
 anchors and reference values independently of the untrusted service response.
+The verification profile is selected in the decoded policy's `profile` field;
+the pinned Verifier validates it against its advertised supported profile.
 Standalone calls use instance configuration `{}` and supply verification inputs
 per call. Service Info observers can instead use the local template below.
 
@@ -131,6 +133,11 @@ previous records and their original timestamps, while still preventing an older
 in-flight request from publishing afterwards. Records are advisory observations,
 not cached permission to send traffic. Observers are opt-in on the `ServiceInfo`
 reader; TES/WES discovery and the CLI do not implicitly load extensions.
+The cache keeps at most 16 recently started endpoints, evicting older records and
+their files unless the caller still owns those records. Failed first fetches do
+not leave empty endpoint entries behind. The discovery timeout covers HTTP I/O;
+trusted in-process native observers are synchronous and awaited afterwards.
+This interface does not claim to time out or terminate native execution.
 
 The generic hook contract is raw UTF-8 response bytes in and JSON
 `{"result": <opaque JSON>, "artifacts": [{"name": "label", "media_type": "application/json", "content": "UTF-8 text"}]}`

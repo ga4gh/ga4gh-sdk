@@ -270,3 +270,42 @@ async fn near_body_limit_evidence_survives_json_string_transport_expansion() {
     );
     response.assert_async().await;
 }
+
+#[tokio::test]
+async fn endpoint_cache_evicts_files_and_failed_fetches_do_not_consume_its_capacity() {
+    let mut server = mockito::Server::new_async().await;
+    let response = server
+        .mock("GET", "/service-info")
+        .with_body(body(Some(&report())))
+        .create_async()
+        .await;
+    let (_directory, _manager, client) = reader(&server.url(), None).await;
+    client.get_raw().await.unwrap();
+    let path = client.extension_records()[0].artifacts[0].path().to_owned();
+    let failed = server
+        .mock("GET", mockito::Matcher::Regex("^/failed/[0-9]+$".into()))
+        .with_status(503)
+        .with_body("{}")
+        .expect(32)
+        .create_async()
+        .await;
+    for n in 0..32 {
+        assert!(client.get_at(&format!("failed/{n}")).await.is_err());
+    }
+    failed.assert_async().await;
+    assert_eq!(client.extension_records().len(), 1);
+    assert!(path.exists());
+    let others = server
+        .mock("GET", mockito::Matcher::Regex("^/other/[0-9]+$".into()))
+        .with_body(body(None))
+        .expect(16)
+        .create_async()
+        .await;
+    for n in 0..16 {
+        client.get_at(&format!("other/{n}")).await.unwrap();
+    }
+    others.assert_async().await;
+    assert_eq!(client.extension_records().len(), 16);
+    assert!(!path.exists());
+    response.assert_async().await;
+}

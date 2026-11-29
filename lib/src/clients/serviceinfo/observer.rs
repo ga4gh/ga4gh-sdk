@@ -20,6 +20,7 @@ pub const OBSERVER_CAPABILITY: &str = "ga4gh.service-info.observer";
 // An 8 MiB response may grow when embedded as a JSON string, with additional
 // opaque appraisal output. Keep that transport overhead bounded separately.
 const MAX_REPLY: usize = 64 << 20;
+const MAX_ENDPOINTS: usize = 16;
 
 /// An opaque UTF-8 artifact retained in memory and in a private temporary file.
 pub struct ExtensionArtifact {
@@ -157,11 +158,29 @@ impl Observers {
     pub(super) fn begin(&self, endpoint: &str) -> u64 {
         let sequence = self.next.fetch_add(1, Ordering::Relaxed);
         let mut records = self.records.lock().unwrap_or_else(|e| e.into_inner());
+        if !records.contains_key(endpoint) && records.len() >= MAX_ENDPOINTS {
+            let oldest = records
+                .iter()
+                .min_by_key(|(_, entry)| entry.latest_started)
+                .map(|(endpoint, _)| endpoint.clone());
+            if let Some(oldest) = oldest {
+                records.remove(&oldest);
+            }
+        }
         let entry = records.entry(endpoint.to_owned()).or_default();
         // Advance before fetching: an HTTP failure retains records, but must
         // still prevent an older in-flight response from publishing afterwards.
         entry.latest_started = entry.latest_started.max(sequence);
         sequence
+    }
+    pub(super) fn fetch_failed(&self, sequence: u64, endpoint: &str) {
+        let mut records = self.records.lock().unwrap_or_else(|e| e.into_inner());
+        if records
+            .get(endpoint)
+            .is_some_and(|entry| entry.latest_started == sequence && entry.records.is_empty())
+        {
+            records.remove(endpoint);
+        }
     }
     pub(super) fn records(&self) -> Vec<Arc<ExtensionRecord>> {
         self.records

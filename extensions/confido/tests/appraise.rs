@@ -135,6 +135,11 @@ async fn one_registered_method_calls_confido_from_the_existing_sdk_api() {
     });
     assert_eq!(method.call(&missing_context).unwrap_err().status, Some(1));
     for invalid in [
+        changed(|i| {
+            part(&mut i["policy"], "profile", |profile| {
+                *profile = json!("unsupported/99")
+            })
+        }),
         changed(|i| i["policy"] = json!(STANDARD.encode(b"PRIVATE_BAD_POLICY"))),
         changed(|i| i["context"]["evaluation_unix_seconds"] = json!(-1)),
         changed(|i| {
