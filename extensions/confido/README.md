@@ -279,8 +279,24 @@ own the domain-validation matrix. These fixtures use synthetic ARK/ASK/VCEK and
 AK keys, an SNP report, a signed quote and an enrolled IMA reference; private keys
 are not included. They are not captured hardware reports or real AMD trust
 anchors. Fixture tests establish adapter behaviour, not a production attester or
-live TLS guarantee. Test/CI execution evidence must be recorded separately from
-source links when judging [#72](https://github.com/ga4gh/ga4gh-sdk/issues/72).
+live TLS guarantee. Source links identify test ownership; the completed test
+steps below record execution for [#72](https://github.com/ga4gh/ga4gh-sdk/issues/72).
+
+### Verifier execution evidence
+
+Recorded on 2026-11-29 for the exact selected backend commit
+[`cfd2c14f407a81c7a78512caf3442300014ad83b`](https://github.com/jandigitrust/confido/tree/cfd2c14f407a81c7a78512caf3442300014ad83b)
+in [JAN PR #16](https://github.com/jandigitrust/confido/pull/16),
+[CI run 46295187013](https://github.com/jandigitrust/confido/actions/runs/46295187013):
+
+| Completed step | Result and coverage |
+| --- | --- |
+| [Core and CLI, step 5](https://github.com/jandigitrust/confido/actions/runs/46295187013/job/141447442909#step:5:1) | Passed: locked verifier and client test suites, CLI build and portable dependency guard. The verifier run includes the request, appraisal and prepared modules linked above, covering signature/measurement/reference/context rejection, unsupported profiles/versions, decoder/resource boundaries, typed technical failures and prepared/raw parity. |
+| [Installed Python package, step 6](https://github.com/jandigitrust/confido/actions/runs/46295187013/job/141447442909#step:6:1) | Passed: installed wheel, verifier API tests, Python client tests and repository helper tests. |
+
+This evidence refers to those completed steps at that commit, independently of
+later steps in the same job. It establishes automated fixture/contract coverage;
+it does not establish production-TEE appraisal or live TLS session binding.
 
 Generic host cache, budget, cancellation and artifact-lifecycle tests live in
 `lib/tests/serviceinfo_observers.rs` and use the shared opaque C fixture without
