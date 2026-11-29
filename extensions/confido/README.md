@@ -134,7 +134,7 @@ print(result["status"])
 
 ## Architecture and RATS terminology
 
-See [Evidence verification in the SDK](../../docs/evidence-verification.md) for
+See [Confido evidence verifier architecture](architecture.md) for
 roles, messages, policy ownership, data flow, storage and the current guarantees.
 Evidence is the Verifier input; Attestation Results are its appraisal output.
 The application acts as the Relying Party and decides what action to take.

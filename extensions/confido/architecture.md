@@ -1,4 +1,4 @@
-# Evidence verification in the SDK
+# Confido evidence verifier: architecture
 
 The SDK can retrieve a GA4GH service's metadata, pass its response to an explicitly
 configured native observer, and retain that observer's output. The Confido
@@ -59,11 +59,11 @@ Verifier service or process isolation is implied by the diagram.
 
 | Implementation layer | Responsibility |
 | --- | --- |
-| [Extension Manager](extensions.md) | Installations, module loading, capability negotiation and instance admission. |
-| [Native runtime](../extension-runtime/README.md) | C ABI buffers, handles and panic containment. |
-| [Observer protocol](../extension-protocol/README.md) | Shared identifiers, envelope encoding and bounded format decoding. |
-| [Service Info host](../lib/src/clients/serviceinfo/observer.rs) | Raw-response dispatch, limits, records, files and lifetime. |
-| [GA4GH adapter](../extensions/confido/src/lib.rs) | Extract Evidence, route local inputs, delegate and translate API failures. |
+| [Extension Manager](../../docs/extensions.md) | Installations, module loading, capability negotiation and instance admission. |
+| [Native runtime](../../extension-runtime/README.md) | C ABI buffers, handles and panic containment. |
+| [Observer protocol](../../extension-protocol/README.md) | Shared identifiers, envelope encoding and bounded format decoding. |
+| [Service Info host](../../lib/src/clients/serviceinfo/observer.rs) | Raw-response dispatch, limits, records, files and lifetime. |
+| [GA4GH adapter](src/lib.rs) | Extract Evidence, route local inputs, delegate and translate API failures. |
 | Confido library | Evidence models, cryptography, Appraisal Policy for Evidence and appraisal output. |
 | Application | Appraisal Policy for Attestation Results and decisions about actions. |
 
@@ -89,7 +89,7 @@ The base SDK and CLI production dependency graphs do not link Confido. The
 extension is a root workspace member and shares dependency requirements and the
 Cargo lock; selecting it builds the Verifier. Workspace resolution can fetch its
 pinned Git source even when another package is selected. See
-[dependency management](dependency-management.md).
+[dependency management](../../docs/dependency-management.md).
 
 ## Three different data shapes
 
@@ -121,8 +121,8 @@ The adapter's local instance configuration is separate:
 ```
 
 This illustrates configuration ownership, not a valid backend configuration.
-The [runnable configuration example](../extensions/confido/examples/observer-configuration.json)
-and [provider guide](../extensions/confido/README.md#observe-service-info) specify
+The [runnable configuration example](examples/observer-configuration.json)
+and [provider guide](README.md#observe-service-info) specify
 the actual contract. `{}` enables collection without appraisal;
 `{"appraisal": null}` is invalid. The backend invocation-v2 field `inputs.report`
 is an existing upstream API name; the adapter does not redefine that API.
@@ -138,7 +138,7 @@ The host receives a capability envelope:
 }
 ```
 
-The [shared protocol](../extension-protocol/README.md) defines this envelope.
+The [shared protocol](../../extension-protocol/README.md) defines this envelope.
 Its `result` can carry the backend's Attestation Results or an adapter state;
 the generic SDK does not interpret it. Backend output is preserved, rather than
 converted into an SDK-wide `trusted` flag. Its encoding is backend-defined,
@@ -184,7 +184,7 @@ provide a fresh challenge protocol. Coverage is limited to what the backend
 profile actually appraises; it does not imply application/model/GPU measurement,
 continuous assurance or automatic revocation checks.
 
-The [provider guide](../extensions/confido/README.md#verifier-execution-evidence)
+The [provider guide](README.md#verifier-execution-evidence)
 links the exact backend revision, domain tests and execution evidence. SDK tests
 exercise extraction, routing, result preservation and host ownership; cryptographic
 appraisal correctness stays with the Verifier's suite.

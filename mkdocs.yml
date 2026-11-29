@@ -126,7 +126,7 @@ nav:
   - Extensions:
       - Overview: extensions/README.md
       - Managing native extensions: docs/extensions.md
-      - Evidence verification architecture: docs/evidence-verification.md
+      - Confido verifier architecture: extensions/confido/architecture.md
       - Workflow CLI extension: extensions/workflow/README.md
       - Confido appraisal extension: extensions/confido/README.md
   - API reference:
