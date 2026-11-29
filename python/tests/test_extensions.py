@@ -82,6 +82,13 @@ def test_instances_handles_errors_and_restart(tmp_path):
     assert failure.value.status == 8
     assert failure.value.private_payload == b"SECRET"
     assert "SECRET" not in str(failure.value) + repr(failure.value)
+    # Same C fault fixture and status used by the Rust boundary regression.
+    with pytest.raises(ExtensionError) as technical:
+        first.invoke("test", "technical_failure", b"PRIVATE_BACKEND_FAILURE")
+    assert technical.value.kind == "InvocationFailed"
+    assert technical.value.status == 3
+    assert technical.value.private_payload == b"PRIVATE_BACKEND_FAILURE"
+    assert "PRIVATE_BACKEND_FAILURE" not in str(technical.value) + repr(technical.value)
     with pytest.raises(ExtensionError) as failure:
         manager.create_instance(resolved, b"fail SECRET_CONFIG")
     assert failure.value.kind == "InitializationFailed"

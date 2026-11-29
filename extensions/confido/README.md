@@ -172,7 +172,11 @@ replies (including retained native error payloads) in total, evicting older reco
 only when a new observation is committed.
 A provider exceeding the remaining per-endpoint budget produces an observer
 failure instead of retained output. This encoded-size budget does not bound
-allocator overhead, transient native/parsing work, or records retained by callers.
+allocator overhead, native-internal allocations, or records retained by callers.
+Native reply production and parsing are serialized across a reader's clones,
+reserving the full 64 MiB reply allowance before calling a provider. At most one
+reply pipeline can therefore use that allowance at a time. Waiting reads retain
+only their original HTTP body (at most 8 MiB each), without cloning it.
 Evicted files are removed unless a caller still owns the record. Failed or cancelled
 HTTP fetches do not evict records or leave empty entries. At most 16 reads
 may have observations in flight, including reads to the same endpoint; further reads fail with
@@ -214,3 +218,10 @@ synthetic ARK/ASK/VCEK and AK keys, an SNP report, a signed quote and an enrolle
 IMA reference; private keys are not included. It is not a captured hardware report
 or a real AMD trust anchor. These tests establish adapter behaviour, not a
 production attester or live TLS guarantee.
+
+The operational-failure tests use two layers: the adapter unit test injects an
+unexpected Verifier error after real input validation, and Rust/Python loader tests
+use the same C fault fixture to assert `InvocationFailed`, status 3, explicit
+private payload access and safe default diagnostics. The deterministic production
+Verifier does not expose an operational-failure switch; this does not claim a
+natural operational failure from the signed evidence fixture.

@@ -755,6 +755,14 @@ async fn native_abi_lifetimes_instances_admission_and_process_versions() {
     assert_eq!(failed.status, Some(8));
     assert_eq!(failed.private_payload(), b"SECRET_RESULT");
     assert!(!format!("{failed:?} {failed}").contains("SECRET_RESULT"));
+    // Same C fault fixture and status used by the Python boundary regression.
+    let technical = instance
+        .invoke("test", "technical_failure", b"PRIVATE_BACKEND_FAILURE")
+        .unwrap_err();
+    assert_eq!(technical.kind, ExtensionErrorKind::InvocationFailed);
+    assert_eq!(technical.status, Some(3));
+    assert_eq!(technical.private_payload(), b"PRIVATE_BACKEND_FAILURE");
+    assert!(!format!("{technical:?} {technical}").contains("PRIVATE_BACKEND_FAILURE"));
     for operation in ["echo", "fail"] {
         let oversized = instance
             .invoke_bounded("test", operation, b"private", 4)

@@ -156,6 +156,9 @@ static int32_t invoke(
         *output = copy_bytes(input.data, input.len);
         if (bytes_equal(operation, "fail")) {
             status = 8;
+        } else if (bytes_equal(operation, "technical_failure")) {
+            /* Exercise the Verifier's technical-failure status in both hosts. */
+            status = 3;
         }
     }
     if (output->data) {

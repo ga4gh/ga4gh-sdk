@@ -73,12 +73,10 @@ impl ServiceInfo {
         };
         let body = fetch_raw(&self.transport, endpoint).await?;
         if let Some(observation) = observation {
-            let response = body.clone();
-            tokio::task::spawn_blocking(move || observation.observe(response.as_bytes()))
-                .await
-                .map_err(crate::Error::other)?;
+            observation.observe(body).await
+        } else {
+            Ok(body)
         }
-        Ok(body)
     }
 
     /// Retrieves the service information.

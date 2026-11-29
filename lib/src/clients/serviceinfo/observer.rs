@@ -133,6 +133,7 @@ pub(super) struct Observers {
     instances: Vec<ExtensionInstance>,
     next: AtomicU64,
     state: Mutex<State>,
+    work: Arc<tokio::sync::Semaphore>,
 }
 #[derive(Default)]
 struct State {
@@ -171,6 +172,7 @@ impl Observers {
                 .collect(),
             next: AtomicU64::new(1),
             state: Mutex::new(State::default()),
+            work: Arc::new(tokio::sync::Semaphore::new(1)),
         })
     }
     pub(super) fn is_empty(&self) -> bool {
@@ -284,9 +286,25 @@ pub(super) struct Observation {
     sequence: u64,
 }
 impl Observation {
-    pub(super) fn observe(self, response: &[u8]) {
-        self.observers
-            .observe(self.sequence, self.endpoint.clone(), response);
+    pub(super) async fn observe(self, response: String) -> crate::Result<String> {
+        // Reserve the full per-reply allowance before invoking ANY provider.
+        // Only one native reply is produced/parsed at a time across this reader's
+        // clones. Queued work owns the original bounded HTTP body, never a clone.
+        let permit = self
+            .observers
+            .work
+            .clone()
+            .acquire_owned()
+            .await
+            .expect("the private observer semaphore is never closed");
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            self.observers
+                .observe(self.sequence, self.endpoint.clone(), response.as_bytes());
+            response
+        })
+        .await
+        .map_err(crate::Error::other)
     }
 }
 impl Drop for Observation {
@@ -309,21 +327,37 @@ impl Drop for Observation {
 mod tests {
     use super::*;
 
-    #[test]
-    fn cancelled_newer_fetch_still_prevents_older_publication() {
+    #[tokio::test]
+    async fn cancelled_newer_fetch_still_prevents_older_publication() {
         let observers = Arc::new(Observers::new(vec![]).unwrap());
         observers
             .begin("endpoint".into())
             .unwrap()
-            .observe(b"baseline");
+            .observe("baseline".into())
+            .await
+            .unwrap();
         let original_sequence = observers.state.lock().unwrap().records["endpoint"].latest_started;
         let older = observers.begin("endpoint".into()).unwrap();
         let newer = observers.begin("endpoint".into()).unwrap();
         drop(newer);
-        older.observe(b"stale");
+        older.observe("stale".into()).await.unwrap();
         let state = observers.state.lock().unwrap();
         assert_eq!(state.records["endpoint"].latest_started, original_sequence);
         assert!(state.active.is_empty());
+    }
+
+    #[tokio::test]
+    async fn reply_processing_waits_for_the_shared_budget() {
+        let observers = Arc::new(Observers::new(vec![]).unwrap());
+        let permit = observers.work.clone().try_acquire_owned().unwrap();
+        let observation = observers.begin("endpoint".into()).unwrap();
+        let pending = observation.observe("body".into());
+        tokio::pin!(pending);
+        assert!(futures_util::poll!(&mut pending).is_pending());
+        assert!(observers.state.lock().unwrap().records.is_empty());
+        drop(permit);
+        assert_eq!(pending.await.unwrap(), "body");
+        assert!(observers.state.lock().unwrap().active.is_empty());
     }
 
     #[test]
