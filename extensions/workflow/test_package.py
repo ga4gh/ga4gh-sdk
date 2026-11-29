@@ -19,6 +19,7 @@ class WorkflowPackageTest(unittest.TestCase):
         self.assertEqual(main.call_args.kwargs["project_dir"], script.parent)
         self.assertEqual(main.call_args.kwargs["cargo_package"], "ga4gh-workflow-extension")
         self.assertEqual(main.call_args.kwargs["library_target"], "ga4gh_workflow_extension")
+        self.assertFalse(main.call_args.kwargs["resolve_destination"])
         main.assert_called_once()
 
     def test_wrapper_imports_helper_from_outside_the_checkout(self):

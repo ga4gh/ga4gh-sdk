@@ -69,6 +69,23 @@ class PackageTest(unittest.TestCase):
                 # No env override is passed: Cargo inherits target settings.
                 self.assertFalse(self.destination.exists())
 
+    def test_cli_preserves_provider_destination_output_conventions(self):
+        output = "\n".join(json.dumps(message) for message in [self.build, self.script])
+        previous_cwd = Path.cwd()
+        try:
+            os.chdir(self.root)
+            for resolved in [False, True]:
+                with self.subTest(resolved=resolved), \
+                        patch("sys.argv", ["package.py", "relative output", "--debug"]), \
+                        patch("extension_package.subprocess.check_output", return_value=output), \
+                        patch("builtins.print") as printed:
+                    main(project_dir=self.project, cargo_package="selected-provider",
+                         library_target="selected_native", resolve_destination=resolved)
+                    destination = self.root / "relative output" if resolved else Path("relative output")
+                    printed.assert_called_once_with(destination / "manifest.json")
+        finally:
+            os.chdir(previous_cwd)
+
     def test_matching_project_target_and_crate_type_select_the_library_and_descriptor(self):
         dependency = copy.deepcopy(self.build)
         dependency.update(package_id="dependency", manifest_path=str(self.root / "dependency/Cargo.toml"))

@@ -281,7 +281,9 @@ builds a selected provider and prepares its native library, README and v1
 installation manifest. It uses Python's standard library and Cargo; it is not a
 runtime dependency of the Rust/Python SDK or Extension Manager. The maintained
 `extensions/workflow/package.py` entry point delegates to this helper and keeps
-its existing destination and `--debug` options.
+its existing destination and `--debug` options. Workflow prints the destination
+in the supplied relative/absolute form; the shared CLI also supports the
+resolved-output convention used by the Confido wrapper.
 
 Another provider can import the helper from an SDK checkout:
 
@@ -312,8 +314,11 @@ the project (an absolute path also works).
 
 The helper matches Cargo's compiler artifact by project manifest, library target
 and `cdylib` type, then matches its descriptor by package identity. The provider's
-build script must write `descriptor.json` in its Cargo `OUT_DIR`. Missing or
-ambiguous artifacts fail rather than selecting another target/dependency.
+trusted build script must write a valid v1 descriptor as `descriptor.json` in its
+Cargo `OUT_DIR`. Missing or ambiguous artifacts fail rather than selecting
+another target/dependency. The helper supplies packaging fields; the Rust
+manager remains authoritative for semantic manifest compatibility and native
+API checks. Packaging itself does not certify that a provider can be loaded.
 
 Packaging copies the library while calculating SHA-512, gives it a
 digest-qualified filename and writes a relative manifest path. It stages files

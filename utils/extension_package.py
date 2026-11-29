@@ -30,7 +30,10 @@ def publish(destination, artifact, descriptor, readme):
     referenced library available. Old digest-qualified artifacts are retained.
     The caller keeps inputs stable and exclusively owns the destination. The
     README is a convenience copy, not part of the manifest/library commit point.
+    The trusted build script supplies a valid v1 descriptor; semantic manifest
+    and native API validation remain the manager's responsibility.
     """
+    output_manifest = Path(destination) / "manifest.json"
     destination = Path(destination).resolve()
     artifact = Path(artifact)
     if artifact.stat().st_size > MAX_ARTIFACT_BYTES:
@@ -61,7 +64,7 @@ def publish(destination, artifact, descriptor, readme):
         library.replace(destination / name)
         (stage / "README.md").replace(destination / "README.md")
         (stage / "manifest.json").replace(destination / "manifest.json")
-    return destination / "manifest.json"
+    return output_manifest
 
 
 def package_native_extension(*, project_dir, cargo_package, library_target,
@@ -110,7 +113,8 @@ def package_native_extension(*, project_dir, cargo_package, library_target,
     return publish(destination, artifact, descriptor, readme)
 
 
-def main(*, project_dir, cargo_package, library_target, description=None):
+def main(*, project_dir, cargo_package, library_target, description=None,
+         resolve_destination=True):
     """Run the destination/--debug CLI shared by repository provider wrappers."""
     parser = argparse.ArgumentParser(description=description or __doc__)
     parser.add_argument("destination", type=Path)
@@ -118,6 +122,7 @@ def main(*, project_dir, cargo_package, library_target, description=None):
     args = parser.parse_args()
     print(package_native_extension(
         project_dir=project_dir, cargo_package=cargo_package,
-        library_target=library_target, destination=args.destination,
+        library_target=library_target,
+        destination=args.destination.resolve() if resolve_destination else args.destination,
         debug=args.debug,
     ))
