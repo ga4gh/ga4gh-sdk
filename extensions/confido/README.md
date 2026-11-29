@@ -2,8 +2,13 @@
 
 `confido` exposes `appraise` in `ga4gh.attestation.verifier` revision 1 and
 `on_response` in `ga4gh.service-info.observer` revision 1. It calls the actual
-[Confido Verifier](https://github.com/genxnetwork/confido/tree/3c26765400eff0294bc59a9691189ea2e50b0073/verifier),
-pinned from `main` at `3c26765400eff0294bc59a9691189ea2e50b0073`.
+[Confido Verifier](https://github.com/jandigitrust/confido/tree/17841fb644cd15823968fcb6c34af077bf443764/verifier),
+temporarily pinned to `17841fb644cd15823968fcb6c34af077bf443764` from the JAN
+downstream development branch `feat/14-verifier-invocation-contracts`.
+The shared invocation API is tracked in [JAN #14](https://github.com/jandigitrust/confido/issues/14)
+and its open [PR #15](https://github.com/jandigitrust/confido/pull/15). Replace this
+development pin with an agreed integration revision once that work lands; Cargo
+uses an exact commit, so moving the branch does not change SDK builds.
 The existing SDK loader supplies installation, capability negotiation, instances
 and calls in Rust and Python. There is no separate binding package.
 
@@ -57,13 +62,16 @@ rebuild and reinstall explicitly.
 ## Method contract
 
 Pass the exact bytes of upstream's
-[verification-input-v2 envelope](https://github.com/genxnetwork/confido/blob/3c26765400eff0294bc59a9691189ea2e50b0073/schemas/verification-input-v2.json).
+[verification-input-v2 envelope](https://github.com/jandigitrust/confido/blob/17841fb644cd15823968fcb6c34af077bf443764/schemas/verification-input-v2.json).
 It has `schema_version: 2`, base64-encoded report, AMD chain, VCEK, reference and
 policy bytes, plus the caller's expected nonce and evaluation time. The evidence
 profile is `azure-snp-vtpm-ima/1`, wire version 1. The caller selects policy, trust
 anchors and reference values independently of the untrusted service response.
 The verification profile is selected in the decoded policy's `profile` field;
 the pinned Verifier validates it against its advertised supported profile.
+Confido owns bounded request decoding, policy/context validation, typed failures
+and support metadata; the extension maps these to the SDK ABI. The build script
+uses the same pinned backend as the runtime to generate its descriptor.
 Standalone calls use instance configuration `{}` and supply verification inputs
 per call. Service Info observers can instead use the local template below.
 
@@ -131,6 +139,12 @@ policy, expected nonce and evaluation time come from this local template. It use
 the same existing upstream format; configuration must not be adopted from the
 peer. To change policy or expected context, create a new instance/reader. The
 observer does not issue challenges or infer freshness from a published report.
+The template is decoded once by Confido when creating the instance. Malformed
+JSON/base64, unsupported envelope versions or invalid context therefore fail
+instance creation with the corresponding native status. Decoding does not approve
+the policy: policy validation and appraisal still occur when evidence is observed.
+The observer passes the exact extracted evidence bytes directly to Confido's
+borrowed API, alongside the decoded local material and context.
 
 With configuration `{}`, evidence is collected with `status: not_appraised`.
 An absent field yields `status: missing_evidence`. With a local template, `result`
@@ -219,9 +233,9 @@ IMA reference; private keys are not included. It is not a captured hardware repo
 or a real AMD trust anchor. These tests establish adapter behaviour, not a
 production attester or live TLS guarantee.
 
-The operational-failure tests use two layers: the adapter unit test injects an
-unexpected Verifier error after real input validation, and Rust/Python loader tests
-use the same C fault fixture to assert `InvocationFailed`, status 3, explicit
-private payload access and safe default diagnostics. The deterministic production
-Verifier does not expose an operational-failure switch; this does not claim a
-natural operational failure from the signed evidence fixture.
+Confido owns the decoder/domain-validation regressions and its operational
+backend-error test. Adapter tests cover the mapping of typed backend categories
+to native statuses. Rust/Python loader tests use the same C fault fixture to
+assert `InvocationFailed`, status 3, explicit private payload access and safe
+default diagnostics. The deterministic production Verifier has no fault switch;
+these checks do not claim a natural backend outage from the signed fixture.

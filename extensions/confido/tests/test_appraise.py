@@ -79,6 +79,13 @@ class ConfidoIntegration(unittest.TestCase):
                 manager.resolve("confido", capabilities={CAPABILITY: [2]})
 
             def check(case):
+                if "configuration" in case:
+                    with self.assertRaises(ExtensionError) as error:
+                        manager.create_instance(resolved, base64.b64decode(case["configuration"]))
+                    self.assertEqual(error.exception.kind, "InitializationFailed")
+                    self.assertEqual(error.exception.status, case["error_status"])
+                    self.assertNotIn("PRIVATE_BAD_NONCE", str(error.exception) + repr(error.exception))
+                    return
                 if "error_status" in case:
                     with self.assertRaises(ExtensionError) as error:
                         instance.invoke(CAPABILITY, "appraise", base64.b64decode(case["input"]))

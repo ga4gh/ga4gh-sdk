@@ -65,6 +65,31 @@ async fn one_registered_method_calls_confido_from_the_existing_sdk_api() {
         .find(|i| i.capabilities().contains_key(CAPABILITY))
         .unwrap();
     let method = instance.method(CAPABILITY, "appraise").unwrap();
+    let support = confido_core::supported_profiles();
+    let metadata = &instance.descriptor().capability_metadata[CAPABILITY][&1];
+    assert_eq!(metadata["scope"], support.scope);
+    assert_eq!(
+        metadata["input_schema_versions"],
+        json!(support.input_schema_versions)
+    );
+    assert_eq!(
+        metadata["policy_schema_versions"],
+        json!(support.policy_schema_versions)
+    );
+    assert_eq!(
+        metadata["input_schema"],
+        format!(
+            "confido.verification-input/{}",
+            confido_core::INPUT_SCHEMA_VERSION
+        )
+    );
+    let advertised = metadata["profiles"].as_array().unwrap();
+    assert_eq!(advertised.len(), support.profiles.len());
+    for (actual, expected) in advertised.iter().zip(support.profiles) {
+        assert_eq!(actual["profile"], expected.profile);
+        assert_eq!(actual["wire_versions"], json!(expected.wire_versions));
+        assert_eq!(actual["binding_profiles"], json!([]));
+    }
 
     let corrupt = changed(|input| {
         part(&mut input["inputs"]["report"], "evidence", |evidence| {
@@ -155,6 +180,42 @@ async fn one_registered_method_calls_confido_from_the_existing_sdk_api() {
         }),
     ] {
         assert_eq!(method.call(&invalid).unwrap_err().status, Some(1));
+    }
+    // Delegation preserves Confido's canonical version/error semantics at the ABI.
+    let huge_version = String::from_utf8(changed(|_| {}))
+        .unwrap()
+        .replacen(
+            "\"schema_version\":2",
+            "\"schema_version\":18446744073709551616",
+            1,
+        )
+        .into_bytes();
+    let fractional_version = changed(|i| i["schema_version"] = json!(2.0));
+    for (input, expected) in [(huge_version, 4), (fractional_version, 1)] {
+        let error = method.call(&input).unwrap_err();
+        assert_eq!(error.kind, ExtensionErrorKind::InvocationFailed);
+        assert_eq!(error.status, Some(expected));
+        parity.push(json!({"input": STANDARD.encode(input), "error_status":expected}));
+    }
+    // Local templates are decoded once at creation, before any HTTP observation.
+    let resolved = manager
+        .resolve("confido", None, None, &Default::default())
+        .unwrap();
+    for (template, expected) in [
+        (
+            changed(|i| i["context"]["expected_nonce_base64"] = json!("PRIVATE_BAD_NONCE")),
+            1,
+        ),
+        (changed(|i| i["schema_version"] = json!(99)), 4),
+    ] {
+        let template: Value = serde_json::from_slice(&template).unwrap();
+        let configuration = serde_json::to_vec(&json!({"appraisal":template})).unwrap();
+        let error = unsafe { manager.create_instance(&resolved, &configuration) }.unwrap_err();
+        assert_eq!(error.kind, ExtensionErrorKind::InitializationFailed);
+        assert_eq!(error.status, Some(expected));
+        assert!(!format!("{error:?} {error}").contains("PRIVATE_BAD_NONCE"));
+        parity
+            .push(json!({"configuration":STANDARD.encode(configuration), "error_status":expected}));
     }
     let error = instance
         .invoke(CAPABILITY, "verify_bound", SIGNED)

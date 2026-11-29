@@ -60,6 +60,7 @@ async fn raw_evidence_appraisal_and_files_belong_to_the_configured_service() {
     let mut server = mockito::Server::new_async().await;
     let raw_report = report();
     let raw = body(Some(&raw_report));
+    let raw = format!("{},\"policy\":\"PEER_POLICY\",\"context\":{{\"expected_nonce_base64\":\"PEER_NONCE\",\"evaluation_unix_seconds\":0}}}}", raw.strip_suffix('}').unwrap());
     let response = server
         .mock("GET", "/service-info")
         .with_body(&raw)
@@ -86,6 +87,14 @@ async fn raw_evidence_appraisal_and_files_belong_to_the_configured_service() {
         .decode(template()["policy"].as_str().unwrap())
         .unwrap();
     assert_eq!(result["policy_sha256"], confido_core::sha256(&local_policy));
+    assert_eq!(
+        result["expected_nonce_base64"],
+        template()["context"]["expected_nonce_base64"]
+    );
+    assert_eq!(
+        result["evaluated_at"],
+        template()["context"]["evaluation_unix_seconds"]
+    );
     assert_eq!(record.artifacts[0].content(), raw_report);
     let path = record.artifacts[0].path().to_owned();
     assert_eq!(fs::read_to_string(&path).unwrap(), raw_report);
