@@ -54,6 +54,20 @@ fn appraise(bytes: &[u8]) -> Result<Vec<u8>, i32> {
     let expected_nonce = decode(&input.context.expected_nonce_base64)?
         .try_into()
         .map_err(|_| INVALID_INPUT)?;
+    // Classify the pinned Verifier's documented input failures before invoking
+    // it. Unexpected errors remain technical failures without matching strings.
+    if report.len() > confido_core::MAX_BODY
+        || reference.len() > confido_core::MAX_BODY
+        || [chain.len(), vcek.len(), policy.len()]
+            .into_iter()
+            .any(|n| n > confido_core::MAX_METADATA)
+        || !(0..=253402300799).contains(&input.context.evaluation_unix_seconds)
+    {
+        return Err(INVALID_INPUT);
+    }
+    let selected_policy: confido_core::VerifierPolicy =
+        serde_json::from_slice(&policy).map_err(|_| INVALID_INPUT)?;
+    selected_policy.validate().map_err(|_| INVALID_INPUT)?;
     let result = confido_core::verify(
         confido_core::VerificationInput {
             report_json: &report,
@@ -67,7 +81,7 @@ fn appraise(bytes: &[u8]) -> Result<Vec<u8>, i32> {
             evaluation_unix_seconds: input.context.evaluation_unix_seconds,
         },
     )
-    .map_err(|_| INVALID_INPUT)?;
+    .map_err(|_| VERIFIER_FAILURE)?;
     // Return the actual upstream result, including negative appraisals and all
     // input/policy hashes. No invented trusted flag or success wrapper is added.
     serde_json::to_vec(&result).map_err(|_| VERIFIER_FAILURE)

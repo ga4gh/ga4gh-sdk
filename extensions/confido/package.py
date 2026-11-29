@@ -17,7 +17,9 @@ def main():
     command = ["cargo", "build", "--locked", "-p", "ga4gh-confido-extension", "--message-format=json-render-diagnostics"]
     if not args.debug:
         command.append("--release")
-    messages = [json.loads(line) for line in subprocess.check_output(command, cwd=package, text=True).splitlines()]
+    # argv contains only literal build flags; destination and service data never
+    # enter the command. No shell interprets metacharacters.
+    messages = [json.loads(line) for line in subprocess.check_output(command, cwd=package, text=True, shell=False).splitlines()]
     build = next(m for m in messages if m["reason"] == "compiler-artifact" and m["target"]["name"] == "ga4gh_confido_extension")
     artifact = next(Path(p) for p in build["filenames"] if Path(p).suffix in {".so", ".dylib", ".dll"})
     descriptor = next(Path(m["out_dir"]) / "descriptor.json" for m in messages

@@ -134,6 +134,15 @@ async fn one_registered_method_calls_confido_from_the_existing_sdk_api() {
         input.as_object_mut().unwrap().remove("context");
     });
     assert_eq!(method.call(&missing_context).unwrap_err().status, Some(1));
+    for invalid in [
+        changed(|i| i["policy"] = json!(STANDARD.encode(b"PRIVATE_BAD_POLICY"))),
+        changed(|i| i["context"]["evaluation_unix_seconds"] = json!(-1)),
+        changed(|i| {
+            i["inputs"]["report"] = json!(STANDARD.encode(vec![0; confido_core::MAX_BODY + 1]))
+        }),
+    ] {
+        assert_eq!(method.call(&invalid).unwrap_err().status, Some(1));
+    }
     let error = instance
         .invoke(CAPABILITY, "verify_bound", SIGNED)
         .unwrap_err();
