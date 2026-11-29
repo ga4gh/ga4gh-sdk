@@ -3,8 +3,8 @@
 //! The host must obey the ABI's pointer validity, serialisation and lifetime
 //! contract. Providers choose their payloads, limits and nonzero error statuses.
 //! This crate owns only the native boundary and has no SDK/model dependencies.
-//! Panic containment applies to unwinding panics; aborts and process panic hooks
-//! remain controlled by the process. See the crate README for an export example.
+//! Panic containment applies to unwinding panics. Aborts (including double panics)
+//! and process panic hooks remain process-controlled. See the README for an example.
 #![doc = include_str!("../README.md")]
 pub use ga4gh_extension_abi as abi;
 use std::{
@@ -63,6 +63,9 @@ impl std::error::Error for Failure {}
 pub trait Provider: Send + Sized + 'static {
     /// Maximum borrowed argument size, checked before forming a slice.
     const MAX_INPUT: usize;
+    /// Maximum borrowed creation configuration size; defaults to `MAX_INPUT`.
+    /// A provider that ignores configuration can explicitly accept any valid slice.
+    const MAX_CONFIGURATION: usize = Self::MAX_INPUT;
     /// Status for malformed native arguments (not domain validation).
     const INVALID_INPUT: i32;
     /// Status for an unwinding provider panic.
@@ -104,8 +107,8 @@ pub const fn api<T: Provider>(descriptor: &'static [u8]) -> abi::ApiV1 {
 // The C ABI guarantees readable memory for non-null borrowed pointers. Null/size
 // checks cover representable malformed arguments; arbitrary dangling pointers
 // cannot be validated by a library running in the same address space.
-unsafe fn borrowed<'a, T: Provider>(bytes: abi::Bytes) -> Result<&'a [u8], Failure> {
-    if bytes.len > T::MAX_INPUT
+unsafe fn borrowed<'a, T: Provider>(bytes: abi::Bytes, limit: usize) -> Result<&'a [u8], Failure> {
+    if bytes.len > limit
         || bytes.len > isize::MAX as usize
         || (bytes.len != 0 && bytes.data.is_null())
     {
@@ -131,9 +134,11 @@ fn contain<T: Provider, R>(call: impl FnOnce() -> Result<R, Failure>) -> Result<
     match catch_unwind(AssertUnwindSafe(call)) {
         Ok(result) => result,
         Err(payload) => {
-            // An arbitrary panic_any payload can itself panic in Drop. Retain it
-            // on this exceptional path rather than risking unwind across C ABI.
-            std::mem::forget(payload);
+            // Release ordinary payloads. A panic_any payload's destructor may
+            // panic too; contain that new unwind and leak only its payload.
+            if let Err(secondary) = catch_unwind(AssertUnwindSafe(|| drop(payload))) {
+                std::mem::forget(secondary);
+            }
             Err(Failure::new(T::PANIC_STATUS))
         }
     }
@@ -150,7 +155,7 @@ unsafe extern "C" fn create<T: Provider>(
         return T::INVALID_INPUT;
     }
     unsafe { instance.write(ptr::null_mut()) };
-    match contain::<T, _>(|| T::create(unsafe { borrowed::<T>(config)? })) {
+    match contain::<T, _>(|| T::create(unsafe { borrowed::<T>(config, T::MAX_CONFIGURATION)? })) {
         Ok(state) => {
             unsafe { instance.write(Box::into_raw(Box::new(state)).cast()) };
             abi::OK
@@ -180,9 +185,9 @@ unsafe extern "C" fn invoke<T: Provider>(
         return T::INVALID_INPUT;
     }
     let result = contain::<T, _>(|| {
-        let capability = unsafe { borrowed::<T>(capability)? };
-        let operation = unsafe { borrowed::<T>(operation)? };
-        let input = unsafe { borrowed::<T>(input)? };
+        let capability = unsafe { borrowed::<T>(capability, T::MAX_INPUT)? };
+        let operation = unsafe { borrowed::<T>(operation, T::MAX_INPUT)? };
+        let input = unsafe { borrowed::<T>(input, T::MAX_INPUT)? };
         // SAFETY: a conforming host owns a live T handle and serialises its calls.
         unsafe { &mut *instance.cast::<T>() }.invoke(capability, revision, operation, input)
     });

@@ -7,8 +7,9 @@ The SDK loader, SDK models, CLI, JSON and verification libraries are not depende
 
 Implement `Provider` with owned state and use `export_provider!` once per native
 library. Providers retain their operation dispatch, configuration, payload formats,
-input limit and failure statuses. The workflow provider is a complete independently
-built example in `../extensions/workflow/src/lib.rs`.
+input limits and failure statuses. `MAX_CONFIGURATION` defaults to `MAX_INPUT`;
+providers that ignore configuration may explicitly accept any valid slice. The
+workflow provider is a complete independently built example in `../extensions/workflow/src/lib.rs`.
 
 ```rust
 use ga4gh_extension_runtime::{Failure, Provider};
@@ -43,10 +44,12 @@ run on arbitrary OS threads. `Provider: Send` permits transfer between threads;
 `&mut self` expresses the host's per-instance serialisation rule. Different instances
 may run concurrently. The helper does not make invalid/dangling foreign pointers safe.
 
-Unwinding panics in create/invoke/destruction are contained. Aborting panics, OOM
-and process panic-hook behaviour remain process-controlled. Arbitrary caught panic
-payloads are deliberately leaked on that exceptional path: their destructors can
-panic too, which must not unwind through the C ABI. The helpers do not change the
+Unwinding panics in create/invoke/destruction are contained. Aborting panics
+(including a destructor panicking while provider locals are already unwinding), OOM and process panic-hook behaviour remain process-controlled.
+Provider cleanup must not panic during an existing unwind. Ordinary caught panic
+payloads are dropped inside another containment boundary. If that destructor
+itself panics, only the secondary panic payload is deliberately leaked so it
+cannot cause another unwind through the C ABI. The helpers do not change the
 global panic hook or log request/error payloads. `Failure` default diagnostics
 expose the status only; payload bytes are explicitly supplied by the provider.
 

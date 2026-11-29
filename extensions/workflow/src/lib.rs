@@ -13,6 +13,8 @@ struct State {
 
 impl Provider for State {
     const MAX_INPUT: usize = MAX_MESSAGE;
+    // Creation has always ignored configuration; retain that separate contract.
+    const MAX_CONFIGURATION: usize = isize::MAX as usize;
     const INVALID_INPUT: i32 = 1;
     const PANIC_STATUS: i32 = 1;
 

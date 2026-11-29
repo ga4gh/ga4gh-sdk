@@ -435,3 +435,23 @@ Rust hosts building their own command catalogs can pair `get_extensions()` with
 the selection to the metadata being displayed without another registry read.
 Use `resolve` instead when you want the current on-disk selection. Both paths
 check the installed artifact and enablement again before creating an instance.
+
+## A native provider in Rust
+
+The [`native-provider` example](../examples/downstream-sdk/examples/native-provider.rs)
+builds a separate `cdylib` using the optional `ga4gh-extension-runtime` dependency.
+Its owned `Provider` state accepts configuration and dispatches opaque byte calls;
+`export_provider!` supplies the C ABI table, buffers and panic containment. Its
+build script selects the actual target for the immutable descriptor. The
+[runtime guide](../extension-runtime/README.md) describes ownership, threading
+and panic constraints; domain semantics remain the provider's responsibility.
+
+```sh
+cargo build --manifest-path examples/downstream-sdk/Cargo.toml --locked --example native-provider
+```
+
+`make downstream` builds this library as well as checking the downstream SDK.
+For installation, generate a manifest with the resulting library's SHA-512 digest
+and matching descriptor fields as described in the [extension guide](extensions.md).
+The independently packaged [workflow provider](../extensions/workflow/README.md)
+shows the full loader, capability and bindings path.
