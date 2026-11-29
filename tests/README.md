@@ -418,6 +418,14 @@ supplies both reports to IPython. Evidence is written to
 `GA4GH_QC_NO_CONTAINER=1` mode executes on the host and must be reported separately.
 This suite uses native WES discovery; it makes no external-node/federation claim.
 
+## Confido appraisal extension
+
+Run `make confido-extension`, then `make confido-python PYTHON=python` with the
+matching base SDK wheel installed. These exercise the same native method from
+Rust and Python using signed synthetic evidence and negative cases, without
+additional binding packages. See the [Confido guide](../extensions/confido/README.md#scope-and-checks)
+for fixture provenance, coverage and the distinction from TLS session binding.
+
 ## TRS public registries
 
 These smoke tests call WorkflowHub and Dockstore, so they need network

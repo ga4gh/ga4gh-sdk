@@ -1,0 +1,27 @@
+[workspace]
+
+[package]
+name = "ga4gh-confido-extension"
+version = "0.1.0"
+edition = "2021"
+license-file = "../../LICENSE"
+description = "Confido appraisal method for the GA4GH extension loader"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+confido-core = { package = "confido", git = "https://github.com/genxnetwork/confido", rev = "3c26765400eff0294bc59a9691189ea2e50b0073" }
+ga4gh-extension-abi = { path = "../../extension-abi" }
+base64 = "0.23"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[build-dependencies]
+serde_json = "1"
+
+[dev-dependencies]
+ga4gh-lib = { path = "../../lib", default-features = false, features = ["rustls-native-roots"] }
+tokio = { version = "1", features = ["macros", "rt"] }
+tempfile = "3"
+sha2 = "0.11"

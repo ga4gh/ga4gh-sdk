@@ -23,6 +23,7 @@ watch:
   - cli/README.md
   - extensions/README.md
   - extensions/workflow/README.md
+  - extensions/confido/README.md
   - examples
   - images
   - python/README.md
@@ -126,6 +127,7 @@ nav:
       - Overview: extensions/README.md
       - Managing native extensions: docs/extensions.md
       - Workflow CLI extension: extensions/workflow/README.md
+      - Confido appraisal extension: extensions/confido/README.md
   - API reference:
       # Built by `cargo doc` before the site (see `docs/development.md`)
       - Rust library: rust/ga4gh_sdk/index.html

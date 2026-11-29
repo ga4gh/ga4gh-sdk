@@ -10,6 +10,7 @@ operations, configuration, packaging and requirements.
 | Provider | Capabilities | Entry point |
 | --- | --- | --- |
 | Workflow | CLI commands through `ga4gh.cli.commands` revision 1; in-memory workflow operations through `ga4gh.workflow` revision 1 | [Workflow guide](workflow/README.md) |
+| Confido | One evidence appraisal method through `ga4gh.attestation.verifier` revision 1 | [Confido guide](confido/README.md) |
 
 The built-in `wes` commands operate the standard WES API. The workflow extension
 adds pinned I/O-profile validation, invocation fingerprints, result verification
