@@ -2,8 +2,10 @@
 
 from pathlib import Path
 import io
+import subprocess
 import tarfile
 import tempfile
+import tomllib
 import unittest
 from unittest.mock import patch
 
@@ -11,6 +13,40 @@ import manage
 
 
 class ConstraintTests(unittest.TestCase):
+    def test_interrupted_staging_preserves_the_previous_constraints(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "constraints.txt"
+            output.write_text("previous pins\n")
+            write = Path.write_text
+
+            def interrupted(path, text, **kwargs):
+                write(path, text[:3], **kwargs)
+                raise OSError("interrupted write")
+
+            with patch.object(manage, "CONSTRAINTS", output), patch.object(manage, "export", return_value="new pins\n"):
+                with patch.object(Path, "write_text", interrupted):
+                    with self.assertRaises(OSError):
+                        manage.constraints()
+                self.assertEqual(output.read_text(), "previous pins\n")
+                self.assertEqual(list(output.parent.iterdir()), [output])
+
+    def test_unknown_group_is_rejected_before_running_a_command(self):
+        with patch.object(manage.subprocess, "check_output") as command:
+            with self.assertRaisesRegex(ValueError, "dependency groups"):
+                manage.export(["--unexpected-option; echo injected"])
+            command.assert_not_called()
+
+    def test_failed_publication_preserves_the_previous_constraints(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "constraints.txt"
+            output.write_text("previous pins\n")
+            with patch.object(manage, "CONSTRAINTS", output), patch.object(manage, "export", return_value="new pins\n"):
+                with patch.object(Path, "replace", side_effect=OSError("interrupted publication")):
+                    with self.assertRaises(OSError):
+                        manage.constraints()
+                self.assertEqual(output.read_text(), "previous pins\n")
+                self.assertEqual(list(output.parent.iterdir()), [output])
+
     def test_backend_update_requires_export_regeneration(self):
         with tempfile.TemporaryDirectory() as temporary:
             output = Path(temporary) / "constraints.txt"
@@ -57,8 +93,21 @@ class SourceArchiveTests(unittest.TestCase):
                         actual = result.extractfile(name).read().decode()
                         if name.endswith("Cargo.lock"):
                             self.assertNotIn("unused", actual)
+                            self.assertEqual(
+                                [(p["name"], p["version"]) for p in tomllib.loads(actual)["package"]],
+                                [("member", "0.1.0")],
+                            )
                         else:
                             self.assertEqual(actual, text)
+                extracted = root / "final-archive"
+                extracted.mkdir()
+                with tarfile.open(archive) as result:
+                    result.extractall(extracted, filter="data")
+                subprocess.run(
+                    ["cargo", "metadata", "--offline", "--locked", "--format-version", "1",
+                     "--manifest-path", str(extracted / "sdk/member/Cargo.toml")],
+                    check=True, stdout=subprocess.DEVNULL,
+                )
                 write_source("0.2.0")
                 before = archive.read_bytes()
                 with self.assertRaisesRegex(ValueError, "outside the root lock"):

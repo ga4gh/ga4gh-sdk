@@ -43,12 +43,19 @@ def uv_command():
 
 
 def export(groups, *, hashes=True):
+    declared = tomllib.loads((ROOT / "pyproject.toml").read_text())["dependency-groups"]
+    if any(group not in declared for group in groups):
+        raise ValueError("Select dependency groups declared in root pyproject.toml")
     command = uv_command() + ["export", "--locked", "--no-header", "--no-emit-workspace"]
     for group in groups:
         command += ["--only-group", group]
     if not hashes:
         command.append("--no-hashes")
-    return subprocess.check_output(command, cwd=ROOT, text=True)
+    # Trusted local interpreter/uv executable; validated group names are argv
+    # values, never shell text. No service or extension response reaches this call.
+    return subprocess.check_output(  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit
+        command, cwd=ROOT, text=True, shell=False,
+    )
 
 
 def constraints(*, check=False):
@@ -62,23 +69,32 @@ def constraints(*, check=False):
         if not CONSTRAINTS.is_file() or CONSTRAINTS.read_text() != expected:
             raise ValueError("Stale build constraints; run python utils/dependencies/manage.py constraints")
     else:
-        CONSTRAINTS.write_text(expected)
+        with tempfile.TemporaryDirectory(dir=CONSTRAINTS.parent) as temporary:
+            staged = Path(temporary) / CONSTRAINTS.name
+            staged.write_text(expected, encoding="utf-8")
+            if CONSTRAINTS.exists():
+                shutil.copymode(CONSTRAINTS, staged)
+            staged.replace(CONSTRAINTS)
 
 
 def setup(groups):
     """Install locked tools into the selected interpreter; never install members."""
-    subprocess.run(
+    # Fixed interpreter/pip invocation; the requirement comes from trusted
+    # repository configuration and stays one argv element, with shell disabled.
+    subprocess.run(  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit
         [sys.executable, "-m", "pip", "install", "uv==" + tool_version("uv")],
-        check=True,
+        check=True, shell=False,
     )
     requirements = export(groups)
     with tempfile.TemporaryDirectory() as temporary:
         path = Path(temporary) / "requirements.txt"
         path.write_text(requirements)
-        subprocess.run(
+        # Fixed uv pip operation and locally generated hashed requirements;
+        # neither requirement contents nor paths are evaluated by a shell.
+        subprocess.run(  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit
             uv_command() + ["pip", "install", "--python", sys.executable,
                             "--require-hashes", "--requirement", str(path)],
-            cwd=ROOT, check=True,
+            cwd=ROOT, check=True, shell=False,
         )
     if "GITHUB_OUTPUT" in os.environ:
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
