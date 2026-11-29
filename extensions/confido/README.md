@@ -7,6 +7,39 @@ pinned from `main` at `3c26765400eff0294bc59a9691189ea2e50b0073`.
 The existing SDK loader supplies installation, capability negotiation, instances
 and calls in Rust and Python. There is no separate binding package.
 
+## Background
+
+Confido originated as a GENXT initiative exploring confidential computing and
+attested TLS (aTLS), developed through engagement with the GA4GH Data Security and
+Cloud Work Streams. The approach was presented at GA4GH Connect 2024 in the
+[aTLS presentation](https://docs.google.com/presentation/d/11pN19yrnDjoF6G7PMaSKodXGVTsbhfu-keyzrrLFcU0),
+during the session
+[“Towards GA4GH-Powered SPEs/TREs”](https://docs.google.com/document/d/1RgFCWumOtk-Ik8UftEqKUR53kuKCm5Y1/).
+
+An early proof of concept was demonstrated at ELIXIR BioHackathon Europe 2024
+through [Project 30: The BioHackathon Cloud](https://github.com/elixir-europe/biohackathon-projects-2024/blob/main/30.md),
+exploring private LLM inference and confidential task execution.
+[Participant feedback](https://github.com/elixir-cloud-aai/generic-issues/issues/17#issuecomment-2457595058)
+highlighted the importance of understandable verification results, clearer
+explanations of attestation artifacts, and the ability to inspect the Confido
+implementation. The demonstrations and broader collaboration were subsequently
+covered in [Nebius’s BioHackathon retrospective](https://nebius.com/blog/posts/elixir-biohackathon).
+
+The prototype surfaced questions about evidence appraisal, binding evidence to
+the communicating peer, and assurance of system state after attestation.
+Subsequent applied R&D, including work by JAN DIGITRUST, informed the project’s
+direction. Confido is now being developed openly with a focus on the Verifier
+role: appraising attestation evidence against configured policy, trust anchors
+and reference values. The project history and rationale for an inspectable,
+open verifier are documented in [Confido #8](https://github.com/genxnetwork/confido/issues/8).
+
+This development follows and informs [TRE Open Suite](https://www.ga4gh.org/gif_project/tre-open-suite/),
+a GA4GH Implementation Forum initiative developing an open framework for
+federated Trusted Research Environments, including modular security components
+and programmatic trust management. The Confido extension brings evidence
+appraisal into GA4GH SDK applications through the existing extension mechanism,
+while keeping the Verifier’s implementation independent of the base SDK.
+
 ## Install
 
 ```sh
