@@ -378,7 +378,14 @@ installed in the active environment, run `make workflow-bindings PYTHON=python`.
 This compares both typed clients' plan, diagnostics, result record and comparison
 report from the same installed provider, and tests submission failure handling.
 
-`make workflow-extension` requires Python 3 and the workspace Rust toolchain. It
+`make extension-package-tests` runs the shared native packager's Cargo-selection,
+command-construction and interrupted-publication regressions using Python's
+standard library; no provider is built or loaded. Each provider's small wrapper
+test checks only its package/target selection. See the
+[provider packaging guide](../docs/extensions.md#package-a-native-provider).
+
+`make workflow-extension` includes those shared and workflow wrapper tests and
+requires Python 3 and the workspace Rust toolchain. It
 builds the provider in its own Cargo workspace, packages it, installs it in
 temporary registries, and exercises offline Draft 2020-12 validation, pinned upstream
 fixtures, actual CLI JSON/errors, partial output delivery and comparison policies.

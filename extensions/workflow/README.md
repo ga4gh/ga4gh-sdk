@@ -72,6 +72,7 @@ ga4gh-cli extension enable ga4gh-workflow-extension
 ga4gh-cli workflow --help
 ```
 
+The wrapper uses the SDK's [shared packaging helper](../../docs/extensions.md#package-a-native-provider).
 To build a package yourself, run `python3 extensions/workflow/package.py target/workflow-package`
 from the repository root with Python 3 and the repository's Rust toolchain.
 Use `target/workflow-package/manifest.json` for `extension add`. If the CLI is

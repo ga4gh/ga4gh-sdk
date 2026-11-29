@@ -323,7 +323,7 @@ on pushes to `main` and on manual dispatch:
 | Job | Name | What it does |
 | --- | --- | --- |
 | `lint` | Lint | `cargo fmt --all --check`, `cargo clippy` with `-D warnings` |
-| `test` | Test | `cargo test --workspace --locked` |
+| `test` | Test | `make extension-package-tests`, then `cargo test --workspace --locked` |
 | `build` | Build | Lockfile check, standalone library and CLI builds, CLI feature boundary and `make workflow-extension` |
 | `advisories` | Advisories | `cargo deny --locked check advisories` (see [Dependency advisories](#dependency-advisories)) |
 | `python` | Python tests | Builds and installs the wheel, runs `pytest` in `python/` |

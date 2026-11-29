@@ -274,6 +274,60 @@ and artifact paths belong to the caller. `install`, `list`, `select`, `enable`,
 `current`, and `requested` provide classified failures. Its `private_payload`
 contains plugin error bytes and may contain secrets; default diagnostics omit it.
 
+## Package a native provider
+
+The repository authoring helper [`utils/extension_package.py`](../utils/extension_package.py)
+builds a selected provider and prepares its native library, README and v1
+installation manifest. It uses Python's standard library and Cargo; it is not a
+runtime dependency of the Rust/Python SDK or Extension Manager. The maintained
+`extensions/workflow/package.py` entry point delegates to this helper and keeps
+its existing destination and `--debug` options.
+
+Another provider can import the helper from an SDK checkout:
+
+```python
+from pathlib import Path
+import sys
+
+sdk_checkout = Path("/path/to/ga4gh-sdk")
+sys.path.insert(0, str(sdk_checkout / "utils"))
+from extension_package import package_native_extension
+
+manifest = package_native_extension(
+    project_dir=Path("/path/to/example-provider"),
+    cargo_package="example-provider",
+    library_target="example_provider",
+    destination=Path("target/example-package"),
+    debug=True,
+)
+```
+
+`project_dir` must contain the provider's `Cargo.toml`. The helper runs literal
+`cargo build --locked --package NAME --lib`, using release mode unless
+`debug=True`. Cargo inherits its environment, including `CARGO_TARGET_DIR` and
+configured build targets. Output locations never become shell commands. The
+destination is relative to the caller's working directory; the README defaults
+to the project's `README.md`, or can be selected with `readme=...` relative to
+the project (an absolute path also works).
+
+The helper matches Cargo's compiler artifact by project manifest, library target
+and `cdylib` type, then matches its descriptor by package identity. The provider's
+build script must write `descriptor.json` in its Cargo `OUT_DIR`. Missing or
+ambiguous artifacts fail rather than selecting another target/dependency.
+
+Packaging copies the library while calculating SHA-512, gives it a
+digest-qualified filename and writes a relative manifest path. It stages files
+on the destination filesystem and replaces the manifest after its referenced
+library is ready. A failed build or interrupted publication leaves the previous
+manifest and library available. Old digest-qualified artifacts remain for
+existing users; cleanup belongs to a separate lifecycle operation. Packaging
+does not load the native library. Installation, compatibility checks, enabling
+and native execution continue to belong to the manager/caller.
+
+Run `make extension-package-tests` for shared publication and Cargo-selection
+regressions. Provider-specific wrapper tests check only provider selection;
+`make workflow-extension` also packages and exercises the actual native provider.
+
 ## Plugin ABI and migration
 
 The [small ABI crate](../extension-abi/src/lib.rs) and matching
