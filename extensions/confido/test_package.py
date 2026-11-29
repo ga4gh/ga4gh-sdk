@@ -1,7 +1,9 @@
-"""The adapter wrapper selects Confido; shared packaging tests live in utils."""
+"""The provider wrapper selects confido; shared packaging tests live in utils."""
 
 from pathlib import Path
 import runpy
+import subprocess
+import tempfile
 import sys
 import unittest
 from unittest.mock import patch
@@ -18,3 +20,15 @@ class ConfidoPackageTest(unittest.TestCase):
         self.assertEqual(main.call_args.kwargs["cargo_package"], "ga4gh-confido-extension")
         self.assertEqual(main.call_args.kwargs["library_target"], "ga4gh_confido_extension")
         main.assert_called_once()
+
+    def test_wrapper_imports_helper_from_outside_the_checkout(self):
+        script = Path(__file__).resolve().with_name("package.py")
+        with tempfile.TemporaryDirectory() as caller:
+            # Fixed repository script/current interpreter, isolated imports,
+            # literal help flag and no shell or external/service inputs.
+            result = subprocess.run(  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit
+                [sys.executable, "-I", "-S", str(script), "--help"], cwd=caller,
+                capture_output=True, text=True, shell=False, check=True,
+            )
+        self.assertIn("--debug", result.stdout)
+        self.assertIn("destination", result.stdout)

@@ -88,7 +88,7 @@ It is separate from an extension invocation failure:
 | 1 | Invalid input envelope, policy, context or size |
 | 2 | Unsupported operation/capability revision |
 | 3 | Technical provider failure |
-| 4 | Unsupported policy profile or envelope/policy schema version |
+| 4 | Unsupported policy profile or input/policy/verifier-configuration schema version |
 
 The SDK exposes these as `ExtensionError.status`; default errors contain no input
 or backend error strings. Raw result JSON can contain evidence-derived details:
