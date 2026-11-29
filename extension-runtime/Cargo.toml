@@ -1,0 +1,10 @@
+[package]
+name = "ga4gh-extension-runtime"
+description = "Rust provider helpers for the GA4GH native extension C ABI"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+repository.workspace = true
+
+[dependencies]
+ga4gh-extension-abi = { path = "../extension-abi", version = "0.1.1" }

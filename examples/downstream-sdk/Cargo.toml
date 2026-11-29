@@ -16,6 +16,7 @@ publish = false
 [dependencies]
 ga4gh-lib = { path = "../../lib" }
 ga4gh-cli = { path = "../../cli" }
+ga4gh-extension-runtime = { path = "../../extension-runtime" }
 ga4gh-workflow = { path = "../../extensions/workflow/bindings/rust" }
 anyhow = "1"
 clap = "4"
@@ -32,3 +33,7 @@ tempfile = "3"
 [[bin]]
 name = "downstream-cli"
 path = "src/main.rs"
+
+[[example]]
+name = "native-provider"
+crate-type = ["cdylib"]

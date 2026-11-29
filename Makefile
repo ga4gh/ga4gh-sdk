@@ -131,6 +131,7 @@ downstream: ## Check, lint and test the downstream example crate
 	$(CARGO) fmt --manifest-path $(DOWNSTREAM_DIR)/Cargo.toml --check
 	$(CARGO) clippy --manifest-path $(DOWNSTREAM_DIR)/Cargo.toml --all-targets \
 		--locked -- -D warnings
+	$(CARGO) build --manifest-path $(DOWNSTREAM_DIR)/Cargo.toml --locked --example native-provider
 	$(CARGO) test --manifest-path $(DOWNSTREAM_DIR)/Cargo.toml --locked
 
 docs: ## Build the API documentation (target/doc)

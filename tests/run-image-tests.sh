@@ -105,6 +105,7 @@ excluded=(.env.image-test lib/.env.image-test image-test.pem lib/image-test.key
     lib/kubeconfig-image-test .aws/credentials .cargo/credentials.toml
     .git-credentials .netrc lib/credentials-image-test.json .ga4gh-cli/config.json
     target/image-test lib/target/image-test cli/image-test.log
+    extension-runtime/.env.image-test extension-runtime/target/image-test
     docs/image-test.md examples/image-test.json)
 included=(lib/.env.example)
 for path in "${excluded[@]}" "${included[@]}"; do
@@ -149,7 +150,7 @@ done
 while IFS= read -r path; do
     grep -qxF -- "$path" <<< "$listing" || fail "$path is missing from the build context"
 done < <(git -C "$repo_root" ls-files -- Cargo.toml Cargo.lock rust-toolchain.toml \
-    README.md LICENSE lib cli python; printf '%s\n' "${included[@]}")
+    README.md LICENSE extension-abi extension-runtime lib cli cli-protocol python; printf '%s\n' "${included[@]}")
 # Before the image build, so that its context (and layer cache) is the
 # same as that of a later build from the checkout
 remove_probes
