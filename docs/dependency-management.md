@@ -131,6 +131,13 @@ independent, and the root lock supplies their tested versions. Another independe
 workspace needs an explicit exclusion, a reason/update path here and a check that
 proves the boundary; it is not the default for a new extension.
 
+Confido is a root workspace member with its Verifier Git revision declared in
+root `workspace.dependencies` and resolved in the common Cargo lock. Selecting
+the SDK or CLI alone does not compile/link the Verifier; workspace resolution
+can still fetch its pinned source. `make confido-extension` packages the adapter
+before its opt-in `native-extension-tests`; ordinary workspace tests need no
+installed adapter. Its protocol types come from `ga4gh-extension-protocol`.
+
 Workflow is a root workspace member and remains independently built and packaged.
 Tests requiring a packaged provider have `native-extension-tests` as a required
 feature. `make workflow-extension` builds the artifact before running them, and

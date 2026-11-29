@@ -1,9 +1,9 @@
 //! One appraisal method over the existing C ABI; cryptography belongs to Confido.
+use ga4gh_extension_protocol::service_info::{self as observer, Artifact, Reply};
 use ga4gh_extension_runtime::{Failure, Provider};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 const CAPABILITY: &[u8] = b"ga4gh.attestation.verifier";
-const OBSERVER: &[u8] = b"ga4gh.service-info.observer";
 const INVALID_INPUT: i32 = 1;
 const UNSUPPORTED_OPERATION: i32 = 2;
 const VERIFIER_FAILURE: i32 = 3;
@@ -56,30 +56,19 @@ fn present_evidence<'de, D: serde::Deserializer<'de>>(
     <&RawValue>::deserialize(decoder).map(Some)
 }
 
-#[derive(Serialize)]
-struct Artifact<'a> {
-    name: &'static str,
-    media_type: &'static str,
-    content: &'a str,
-}
-#[derive(Serialize)]
-struct ObserverReply<'a, T> {
-    result: T,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    artifacts: Vec<Artifact<'a>>,
-}
 fn reply(result: impl Serialize, evidence: Option<&str>) -> Result<Vec<u8>, i32> {
-    serde_json::to_vec(&ObserverReply {
+    Reply {
         result,
         artifacts: evidence
             .into_iter()
             .map(|content| Artifact {
-                name: "evidence",
-                media_type: "application/json",
-                content,
+                name: "evidence".into(),
+                media_type: "application/json".into(),
+                content: content.into(),
             })
             .collect(),
-    })
+    }
+    .encode()
     .map_err(|_| VERIFIER_FAILURE)
 }
 
@@ -143,12 +132,14 @@ impl Provider for Configuration {
         operation: &[u8],
         input: &[u8],
     ) -> Result<Vec<u8>, Failure> {
-        if revision != 1 {
-            return Err(Failure::new(UNSUPPORTED_OPERATION));
-        }
-        match (capability, operation) {
-            (CAPABILITY, b"appraise") => appraise(input),
-            (OBSERVER, b"on_response") => on_response(self, input),
+        match (capability, revision, operation) {
+            (CAPABILITY, 1, b"appraise") => appraise(input),
+            (capability, observer::REVISION, operation)
+                if capability == observer::CAPABILITY.as_bytes()
+                    && operation == observer::ON_RESPONSE.as_bytes() =>
+            {
+                on_response(self, input)
+            }
             _ => Err(UNSUPPORTED_OPERATION),
         }
         .map_err(Failure::new)

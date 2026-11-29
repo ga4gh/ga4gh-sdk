@@ -8,6 +8,7 @@ members = [
     "cli",
     "cli-protocol",
     "python",
+    "extensions/confido",
     "extensions/workflow",
     "extensions/workflow/bindings/rust"
 ]
@@ -28,6 +29,8 @@ anyhow = "1.0.86"
 async-trait = "0.1.81"
 base64 = "0.23"
 cc = "1"
+# Verifier source is pinned centrally; only the adapter selects it.
+confido-core = { package = "confido", git = "https://github.com/genxnetwork/confido", rev = "dc5b3633385a92ebcff447a849c7b7cdd6c0047a" }
 clap = "4"
 dirs = "7"
 env_logger = "0.11.5"

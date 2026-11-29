@@ -53,6 +53,12 @@ ga4gh-cli extension add target/confido-package/manifest.json
 ga4gh-cli extension enable confido
 ```
 
+The adapter is a root Cargo workspace member: dependencies and the Verifier Git
+revision are owned by root `Cargo.toml` and resolved in root `Cargo.lock`.
+`make confido-extension` builds and tests it separately using the common target
+directory. The base SDK does not link the Verifier. See the
+[dependency guide](../../docs/dependency-management.md).
+
 The build wrapper delegates to the SDK's [shared packaging helper](../../docs/extensions.md#package-a-native-provider), supplying Confido's Cargo package and library target.
 
 Build prerequisites are the repository's Rust toolchain and Python 3. This creates

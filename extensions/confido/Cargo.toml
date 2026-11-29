@@ -1,9 +1,3 @@
-[workspace]
-
-[workspace.dependencies]
-# Prepared Verifier merged in JAN PR #16 and synchronized to upstream GENXT.
-confido-core = { package = "confido", git = "https://github.com/genxnetwork/confido", rev = "dc5b3633385a92ebcff447a849c7b7cdd6c0047a" }
-
 [package]
 name = "ga4gh-confido-extension"
 version = "0.1.0"
@@ -16,17 +10,31 @@ crate-type = ["cdylib"]
 
 [dependencies]
 confido-core.workspace = true
-ga4gh-extension-runtime = { path = "../../extension-runtime" }
-serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["raw_value"] }
+ga4gh-extension-runtime.workspace = true
+ga4gh-extension-protocol.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true, features = ["raw_value"] }
 
 [build-dependencies]
+ga4gh-extension-protocol.workspace = true
 confido-core.workspace = true
-serde_json = "1"
+serde_json.workspace = true
 
 [dev-dependencies]
-base64 = "0.23"
-ga4gh-lib = { path = "../../lib", default-features = false, features = ["rustls-native-roots"] }
-tokio = { version = "1", features = ["macros", "rt"] }
-tempfile = "3"
-mockito = "1.7"
+base64.workspace = true
+ga4gh-lib = { workspace = true, features = ["rustls-native-roots"] }
+tokio = { workspace = true, features = ["macros", "rt"] }
+tempfile.workspace = true
+mockito.workspace = true
+
+# Integration tests require the packaged provider; unit tests do not.
+[features]
+native-extension-tests = []
+
+[[test]]
+name = "appraise"
+required-features = ["native-extension-tests"]
+
+[[test]]
+name = "service_info"
+required-features = ["native-extension-tests"]

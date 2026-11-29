@@ -1,3 +1,4 @@
+use ga4gh_extension_protocol::service_info::{CAPABILITY, REVISION};
 use serde_json::json;
 use std::{env, fs, path::PathBuf};
 
@@ -17,7 +18,7 @@ fn main() {
     let descriptor = json!({
         "name": "confido", "version": env!("CARGO_PKG_VERSION"),
         "abi_version": 1, "target": env::var("TARGET").unwrap(),
-        "capabilities": {"ga4gh.attestation.verifier": [1], "ga4gh.service-info.observer": [1]},
+        "capabilities": {"ga4gh.attestation.verifier": [1], (CAPABILITY): [REVISION]},
         "capability_metadata": {"ga4gh.attestation.verifier": {"1": {
             "operations": ["appraise"],
             "input_schema": format!("confido.verification-input/{}", confido_core::INPUT_SCHEMA_VERSION),

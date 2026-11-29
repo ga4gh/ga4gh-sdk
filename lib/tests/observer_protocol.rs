@@ -48,4 +48,31 @@ async fn standalone_observer_preserves_opaque_results_through_the_native_host() 
         .unwrap_err();
     assert_eq!(error.kind, ExtensionErrorKind::InvocationFailed);
     assert_eq!(error.status, Some(1));
+
+    // Paired migration check: use the standalone provider through the real
+    // Service Info host, not just a direct capability invocation.
+    use ga4gh_sdk::{clients::serviceinfo::ServiceInfo, utils::configuration::Configuration};
+    let mut server = mockito::Server::new_async().await;
+    let response = server
+        .mock("GET", "/service-info")
+        .with_body(raw.as_slice())
+        .create_async()
+        .await;
+    let config = Configuration::new(server.url().parse().unwrap());
+    let client = ServiceInfo::new(&config)
+        .unwrap()
+        .with_observers(vec![observer])
+        .unwrap();
+    assert_eq!(client.get_raw().await.unwrap().as_bytes(), raw);
+    let record = client.extension_records().pop().unwrap();
+    assert!(record.error.is_none());
+    assert_eq!(record.result.as_ref().unwrap().get().as_bytes(), raw);
+    assert_eq!(record.artifacts[0].content().as_bytes(), raw);
+    let path = record.artifacts[0].path().to_owned();
+    assert_eq!(std::fs::read(&path).unwrap(), raw);
+    drop(client);
+    assert!(path.exists());
+    drop(record);
+    assert!(!path.exists());
+    response.assert_async().await;
 }

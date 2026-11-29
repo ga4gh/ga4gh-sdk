@@ -1110,7 +1110,7 @@ async fn load_checks_target_abi_and_digest_before_executing_bytes() {
 }
 
 #[tokio::test]
-async fn real_observer_callbacks_wait_for_the_shared_reply_budget() {
+async fn real_observer_callbacks_complete_through_the_shared_reply_pipeline() {
     async fn entered(path: &Path) {
         tokio::time::timeout(Duration::from_secs(10), async {
             while !path.exists() {
