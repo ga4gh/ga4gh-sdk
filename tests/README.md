@@ -48,6 +48,20 @@ cargo test --locked -p ga4gh-lib --test extensions
 cargo test --locked -p ga4gh-cli --test extensions --test native_commands
 ```
 
+## Shared observer protocol
+
+The protocol crate's default tests cover envelope validity, direct serialization
+of typed results and borrowed artifacts, exact raw JSON result tokens, omitted
+artifacts and rejecting an excess artifact before decoding its fields.
+`make observer-protocol` builds the [standalone provider](../examples/native-observer/README.md)
+without the full SDK or Verifier, packages it and runs
+[`observer_protocol.rs`](../lib/tests/observer_protocol.rs) through the actual
+native loader. It requires Rust, Python 3 and temporary filesystem access; no
+network service is used. CI runs the same target.
+
+This foundation test covers the native host and codec. The Service Info storage,
+retention and Python observer tests remain with the host integration in #376.
+
 ## Funnel/TES
 
 On Linux or macOS, download the matching archive from the

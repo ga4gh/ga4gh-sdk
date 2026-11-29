@@ -729,6 +729,14 @@ name = "ga4gh-extension-abi"
 version = "0.1.1"
 
 [[package]]
+name = "ga4gh-extension-protocol"
+version = "0.1.1"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "ga4gh-extension-runtime"
 version = "0.1.1"
 dependencies = [
@@ -746,6 +754,7 @@ dependencies = [
  "figment",
  "futures-util",
  "ga4gh-extension-abi",
+ "ga4gh-extension-protocol",
  "http-body-util",
  "httpdate",
  "jsonschema",

@@ -455,3 +455,9 @@ For installation, generate a manifest with the resulting library's SHA-512 diges
 and matching descriptor fields as described in the [extension guide](extensions.md).
 The independently packaged [workflow provider](../extensions/workflow/README.md)
 shows the full loader, capability and bindings path.
+
+For a capability-specific JSON protocol without the full SDK dependency, see
+[the standalone Service Info observer](../examples/native-observer/README.md).
+`make observer-protocol` builds it in a separate workspace and calls the native
+artifact through the SDK host. Its dependency graph contains only the protocol,
+Serde/JSON and the native runtime/ABI.

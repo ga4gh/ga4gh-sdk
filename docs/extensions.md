@@ -374,3 +374,13 @@ is rejected without automatic conversion, rewriting, or deletion.
 
 TLS handshakes, EA/EXPat, connection pools, request gates, appraisal policies,
 and TES task rules remain separate adapter work.
+
+## Shared capability JSON contracts
+
+The optional [`ga4gh-extension-protocol` crate](../extension-protocol/README.md)
+shares capability identifiers and JSON codecs without a dependency on the SDK,
+CLI, Verifier, or native runtime. Service Info observer revision 1 provides
+borrowed provider artifacts, direct typed-result serialization and a bounded
+host decoder retaining opaque raw JSON. The host continues choosing resource
+limits and owning files, cache, cancellation and diagnostics. Non-Rust providers
+can implement the documented JSON contract directly.
