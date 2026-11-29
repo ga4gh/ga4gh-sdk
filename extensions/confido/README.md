@@ -2,14 +2,13 @@
 
 `confido` exposes `appraise` in `ga4gh.attestation.verifier` revision 1 and
 `on_response` in `ga4gh.service-info.observer` revision 1. It calls the actual
-[Confido Verifier](https://github.com/jandigitrust/confido/tree/bd237a2ac0c1dcbed548e9d60820a93acc6399df/verifier),
-with an exact development pin at `bd237a2ac0c1dcbed548e9d60820a93acc6399df`
-from [JAN PR #16](https://github.com/jandigitrust/confido/pull/16), based on the
-invocation API already merged into JAN and GENXT at `1eea69be`. Ownership is
-tracked in [JAN #14](https://github.com/jandigitrust/confido/issues/14).
-Replace this pin with the agreed integration revision after PR #16 lands; moving
-the branch does not change SDK builds. The adapter uses the shared native runtime
-introduced in [SDK PR #378](https://github.com/ga4gh/ga4gh-sdk/pull/378).
+[Confido Verifier](https://github.com/genxnetwork/confido/tree/dc5b3633385a92ebcff447a849c7b7cdd6c0047a/verifier),
+pinned to upstream integration commit `dc5b3633385a92ebcff447a849c7b7cdd6c0047a`.
+Prepared verification is merged through [JAN PR #16](https://github.com/jandigitrust/confido/pull/16)
+and synchronized to GENXT. Invocation API ownership is tracked in
+[JAN #14](https://github.com/jandigitrust/confido/issues/14), following merged
+[PR #15](https://github.com/jandigitrust/confido/pull/15). The adapter uses the shared
+native runtime merged in [SDK PR #378](https://github.com/ga4gh/ga4gh-sdk/pull/378).
 The existing SDK loader supplies installation, capability negotiation, instances
 and calls in Rust and Python. There is no separate binding package.
 
@@ -63,7 +62,7 @@ rebuild and reinstall explicitly.
 ## Method contract
 
 Pass the exact bytes of upstream's
-[verification-input-v2 envelope](https://github.com/jandigitrust/confido/blob/bd237a2ac0c1dcbed548e9d60820a93acc6399df/schemas/verification-input-v2.json).
+[verification-input-v2 envelope](https://github.com/genxnetwork/confido/blob/dc5b3633385a92ebcff447a849c7b7cdd6c0047a/schemas/verification-input-v2.json).
 It has `schema_version: 2`, base64-encoded report, AMD chain, VCEK, reference and
 policy bytes, plus the caller's expected nonce and evaluation time. The evidence
 profile is `azure-snp-vtpm-ima/1`, wire version 1. The caller selects policy, trust
@@ -151,7 +150,7 @@ Configure the observer with two independently selected local inputs:
 ```
 
 `appraisal.verifier` is Confido's
-[`verifier-configuration-v1`](https://github.com/jandigitrust/confido/blob/bd237a2ac0c1dcbed548e9d60820a93acc6399df/schemas/verifier-configuration-v1.json):
+[`verifier-configuration-v1`](https://github.com/genxnetwork/confido/blob/dc5b3633385a92ebcff447a849c7b7cdd6c0047a/schemas/verifier-configuration-v1.json):
 policy and material without a report or expected context. `appraisal.context`
 uses Confido's explicit nonce/time wire decoder. The adapter owns only this outer
 composition; Confido decodes and validates the two inputs at instance creation.
@@ -200,8 +199,7 @@ associated with the actual requested endpoint, exact response digest and local
 observation time. Rust's `record.result` holds an owned `RawValue`; Python's
 `record["result"]` holds the original JSON text. Parsing is explicit, so large
 integer, decimal and exponent tokens survive the generic host and binding.
-The current unmerged observer API therefore uses JSON text in Python where the
-earlier draft returned an already parsed value. Artifact paths remain strings,
+Decode it explicitly when a parsed Python view is needed. Artifact paths remain strings,
 using Python filesystem decoding to preserve non-UTF-8 Unix path bytes.
 Evidence also lives in private temporary files; artifact labels
 never become paths. Rust records retain those files until their last owner is
@@ -280,9 +278,9 @@ Fixture provenance at the pinned backend revision:
   `sdk-prepared-configuration.json` and `sdk-expected-context.json` into the
   adapter's outer `appraisal.verifier`/`appraisal.context` settings.
 
-Confido's [request regressions](https://github.com/jandigitrust/confido/blob/bd237a2ac0c1dcbed548e9d60820a93acc6399df/verifier/src/request/tests.rs),
-[appraisal tests](https://github.com/jandigitrust/confido/blob/bd237a2ac0c1dcbed548e9d60820a93acc6399df/verifier/src/verify/tests.rs)
-and [prepared API tests](https://github.com/jandigitrust/confido/blob/bd237a2ac0c1dcbed548e9d60820a93acc6399df/verifier/src/prepared/tests.rs)
+Confido's [request regressions](https://github.com/genxnetwork/confido/blob/dc5b3633385a92ebcff447a849c7b7cdd6c0047a/verifier/src/request/tests.rs),
+[appraisal tests](https://github.com/genxnetwork/confido/blob/dc5b3633385a92ebcff447a849c7b7cdd6c0047a/verifier/src/verify/tests.rs)
+and [prepared API tests](https://github.com/genxnetwork/confido/blob/dc5b3633385a92ebcff447a849c7b7cdd6c0047a/verifier/src/prepared/tests.rs)
 own the domain-validation matrix. These fixtures use synthetic ARK/ASK/VCEK and
 AK keys, an SNP report, a signed quote and an enrolled IMA reference; private keys
 are not included. They are not captured hardware reports or real AMD trust
@@ -292,10 +290,18 @@ steps below record execution for [#72](https://github.com/ga4gh/ga4gh-sdk/issues
 
 ### Verifier execution evidence
 
-Recorded on 2026-11-29 for the exact selected backend commit
-[`bd237a2ac0c1dcbed548e9d60820a93acc6399df`](https://github.com/jandigitrust/confido/tree/bd237a2ac0c1dcbed548e9d60820a93acc6399df)
-in [JAN PR #16](https://github.com/jandigitrust/confido/pull/16),
-[CI run 46296898872](https://github.com/jandigitrust/confido/actions/runs/46296898872):
+Recorded on 2026-11-29 for selected upstream commit
+[`dc5b3633385a92ebcff447a849c7b7cdd6c0047a`](https://github.com/genxnetwork/confido/tree/dc5b3633385a92ebcff447a849c7b7cdd6c0047a),
+merged through [JAN PR #16](https://github.com/jandigitrust/confido/pull/16).
+Local locked verifier tests on that merged revision passed all 29 tests, and
+Clippy with `--all-targets -- -D warnings` passed.
+
+The CI evidence below ran on reviewed head `bd237a2ac0c1dcbed548e9d60820a93acc6399df`.
+That head and the selected squash-merge commit have the identical Git tree
+`763a2a17cf715e34c6c10b5a7f099d2e48d5693e`; the merge changed commit identity,
+not source. [CI run 46296898872](https://github.com/jandigitrust/confido/actions/runs/46296898872)
+therefore records execution on the same source tree, separately from the direct
+local run on the selected commit.
 
 | Completed step | Result and coverage |
 | --- | --- |

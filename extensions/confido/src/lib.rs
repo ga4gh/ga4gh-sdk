@@ -1,6 +1,7 @@
 //! One appraisal method over the existing C ABI; cryptography belongs to Confido.
 use ga4gh_extension_runtime::{Failure, Provider};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
 const CAPABILITY: &[u8] = b"ga4gh.attestation.verifier";
 const OBSERVER: &[u8] = b"ga4gh.service-info.observer";
 const INVALID_INPUT: i32 = 1;
@@ -42,66 +43,67 @@ fn status(error: confido_core::VerificationError) -> i32 {
     }
 }
 
-// Retain only the target value. Other Service Info fields are skipped without
-// building a map of keys/tree nodes/raw boxes for the entire untrusted object.
-struct Evidence<'a>(Option<&'a serde_json::value::RawValue>);
-impl<'de> Deserialize<'de> for Evidence<'de> {
-    fn deserialize<D: serde::Deserializer<'de>>(decoder: D) -> Result<Self, D::Error> {
-        struct Visitor;
-        impl<'de> serde::de::Visitor<'de> for Visitor {
-            type Value = Evidence<'de>;
-            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                f.write_str("a Service Info object")
-            }
-            fn visit_map<M: serde::de::MapAccess<'de>>(
-                self,
-                mut map: M,
-            ) -> Result<Self::Value, M::Error> {
-                let mut evidence = None;
-                while let Some(key) = map.next_key::<String>()? {
-                    if key == "attestation" {
-                        if evidence.is_some() {
-                            return Err(serde::de::Error::duplicate_field("attestation"));
-                        }
-                        evidence = Some(map.next_value()?);
-                    } else {
-                        map.next_value::<serde::de::IgnoredAny>()?;
-                    }
-                }
-                Ok(Evidence(evidence))
-            }
-        }
-        decoder.deserialize_map(Visitor)
-    }
+// Serde skips unrelated fields and rejects duplicate attestation keys. The
+// custom field decoder retains explicit null as raw evidence rather than None.
+#[derive(Deserialize)]
+struct Evidence<'a> {
+    #[serde(default, borrow, deserialize_with = "present_evidence")]
+    attestation: Option<&'a RawValue>,
+}
+fn present_evidence<'de, D: serde::Deserializer<'de>>(
+    decoder: D,
+) -> Result<Option<&'de RawValue>, D::Error> {
+    <&RawValue>::deserialize(decoder).map(Some)
+}
+
+#[derive(Serialize)]
+struct Artifact<'a> {
+    name: &'static str,
+    media_type: &'static str,
+    content: &'a str,
+}
+#[derive(Serialize)]
+struct ObserverReply<'a, T> {
+    result: T,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    artifacts: Vec<Artifact<'a>>,
+}
+fn reply(result: impl Serialize, evidence: Option<&str>) -> Result<Vec<u8>, i32> {
+    serde_json::to_vec(&ObserverReply {
+        result,
+        artifacts: evidence
+            .into_iter()
+            .map(|content| Artifact {
+                name: "evidence",
+                media_type: "application/json",
+                content,
+            })
+            .collect(),
+    })
+    .map_err(|_| VERIFIER_FAILURE)
 }
 
 fn on_response(configuration: &Configuration, response: &[u8]) -> Result<Vec<u8>, i32> {
-    // RawValue preserves the exact embedded AttestationResponse JSON. The SDK
-    // does not know this field name or the Evidentia data model.
-    let Evidence(evidence) = serde_json::from_slice(response).map_err(|_| INVALID_INPUT)?;
-    let Some(evidence) = evidence else {
-        return serde_json::to_vec(&serde_json::json!({"result":{"status":"missing_evidence"}}))
-            .map_err(|_| VERIFIER_FAILURE);
+    let Evidence { attestation } = serde_json::from_slice(response).map_err(|_| INVALID_INPUT)?;
+    let Some(evidence) = attestation.map(RawValue::get) else {
+        return reply(serde_json::json!({"status":"missing_evidence"}), None);
     };
-    let result = if let Some(appraisal) = &configuration.appraisal {
-        // Evidence is the only peer-controlled input. Prepared policy/material
-        // and expected context were selected locally at instance creation.
-        match appraisal
+    match &configuration.appraisal {
+        Some(appraisal) => match appraisal
             .verifier
-            .verify(evidence.get().as_bytes(), &appraisal.context)
+            .verify(evidence.as_bytes(), &appraisal.context)
         {
-            Ok(result) => serde_json::to_value(result).map_err(|_| VERIFIER_FAILURE)?,
-            Err(error) => {
-                serde_json::json!({"status":"appraisal_error", "error_status":status(error)})
-            }
-        }
-    } else {
-        serde_json::json!({"status":"not_appraised"})
-    };
-    serde_json::to_vec(&serde_json::json!({"result":result, "artifacts":[{
-        "name":"evidence", "media_type":"application/json", "content":evidence.get()
-    }]}))
-    .map_err(|_| VERIFIER_FAILURE)
+            Ok(result) => reply(result, Some(evidence)),
+            Err(error) => reply(
+                serde_json::json!({"status":"appraisal_error", "error_status":status(error)}),
+                Some(evidence),
+            ),
+        },
+        None => reply(
+            serde_json::json!({"status":"not_appraised"}),
+            Some(evidence),
+        ),
+    }
 }
 
 fn appraise(bytes: &[u8]) -> Result<Vec<u8>, i32> {
