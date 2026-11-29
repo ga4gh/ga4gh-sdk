@@ -244,6 +244,8 @@ The generic hook contract is raw UTF-8 response bytes in and JSON
 out. `artifacts` defaults to empty. The host bounds replies to 64 MiB and 16
 artifacts (counted during decoding), performs native work and file I/O off the async executor, and stores
 invocation/protocol/storage failures separately from opaque appraisal results.
+Observer failures also emit a fixed warning through the caller-configured Rust
+logger, without endpoint, evidence, provider payload or backend error details.
 
 ## Scope and checks
 

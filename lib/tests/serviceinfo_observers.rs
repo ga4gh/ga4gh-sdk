@@ -93,18 +93,20 @@ async fn older_response_cannot_replace_newer_observation_or_retained_records_aft
         let (entered, waiting) = tokio::sync::oneshot::channel();
         let (release, resume) = std::sync::mpsc::channel();
         let old = body(Some(&report()));
+        let baseline = body(Some(r#"{"baseline":true}"#));
+        let expected_baseline = baseline.clone();
         let new = body(None);
         let server = std::thread::spawn(move || {
-            let (mut baseline, _) = listener.accept().unwrap();
-            request(&mut baseline);
+            let (mut initial, _) = listener.accept().unwrap();
+            request(&mut initial);
             write!(
-                baseline,
+                initial,
                 "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                new.len(),
-                new
+                baseline.len(),
+                baseline
             )
             .unwrap();
-            drop(baseline);
+            drop(initial);
             let (mut first, _) = listener.accept().unwrap();
             request(&mut first);
             entered.send(()).unwrap();
@@ -143,9 +145,12 @@ async fn older_response_cannot_replace_newer_observation_or_retained_records_aft
         task.await.unwrap();
         server.join().unwrap();
         let record = client.extension_records().pop().unwrap();
-        assert_eq!(record.artifacts[0].content(), body(None));
         if new_status == 503 {
             assert!(Arc::ptr_eq(&retained, &record));
+            assert_eq!(record.artifacts[0].content(), expected_baseline);
+        } else {
+            assert!(!Arc::ptr_eq(&retained, &record));
+            assert_eq!(record.artifacts[0].content(), body(None));
         }
     }
 }
@@ -372,8 +377,25 @@ async fn opaque_results_preserve_large_integer_and_decimal_tokens() {
     response.assert_async().await;
 }
 
+struct ObserverWarnings(std::sync::Mutex<Vec<String>>);
+impl log::Log for ObserverWarnings {
+    fn enabled(&self, metadata: &log::Metadata<'_>) -> bool {
+        metadata.target() == "ga4gh_sdk::clients::serviceinfo::observer"
+            && metadata.level() == log::Level::Warn
+    }
+    fn log(&self, record: &log::Record<'_>) {
+        if self.enabled(record.metadata()) {
+            self.0.lock().unwrap().push(record.args().to_string());
+        }
+    }
+    fn flush(&self) {}
+}
+static WARNINGS: ObserverWarnings = ObserverWarnings(std::sync::Mutex::new(Vec::new()));
+
 #[tokio::test]
 async fn observer_attachment_is_bounded_even_for_empty_invocation_errors() {
+    log::set_logger(&WARNINGS).unwrap();
+    log::set_max_level(log::LevelFilter::Warn);
     let mut server = mockito::Server::new_async().await;
     let response = server
         .mock("GET", "/service-info")
@@ -422,4 +444,9 @@ async fn observer_attachment_is_bounded_even_for_empty_invocation_errors() {
     );
     assert!(error.to_string().contains("maximum 16"));
     response.assert_async().await; // Excess attachment failed before any HTTP work.
+    let warnings = WARNINGS.0.lock().unwrap();
+    assert!(warnings.len() >= 16);
+    assert!(warnings.iter().all(
+        |text| text == "Service Info observer failed; inspect extension_records() for details"
+    ));
 }

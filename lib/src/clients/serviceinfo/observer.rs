@@ -258,6 +258,9 @@ impl Observers {
                             (Some(result), artifacts, None)
                         }
                         Err(error) => {
+                            log::warn!(
+                            "Service Info observer failed; inspect extension_records() for details"
+                        );
                             // Native error payloads also retain provider-owned data.
                             retained_bytes += error
                                 .downcast_ref::<crate::utils::extension::ExtensionError>()
@@ -326,23 +329,31 @@ impl Observation {
         // Reserve the full per-reply allowance before invoking ANY provider.
         // Only one native reply is produced/parsed at a time across this reader's
         // clones. Queued work owns the original bounded HTTP body, never a clone.
-        let permit = self
-            .observers
-            .work
-            .clone()
-            .acquire_owned()
-            .await
-            .expect("the private observer semaphore is never closed");
-        tokio::task::spawn_blocking(move || {
-            let _permit = permit;
+        run_observer_work(self.observers.work.clone(), move || {
             self.observers
                 .observe(self.sequence, self.endpoint.clone(), response.as_bytes());
             response
         })
         .await
-        .map_err(crate::Error::other)
     }
 }
+
+async fn run_observer_work<T: Send + 'static>(
+    semaphore: Arc<tokio::sync::Semaphore>,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> crate::Result<T> {
+    let permit = semaphore
+        .acquire_owned()
+        .await
+        .expect("the private observer semaphore is never closed");
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        work()
+    })
+    .await
+    .map_err(crate::Error::other)
+}
+
 impl Drop for Observation {
     fn drop(&mut self) {
         let mut state = self
@@ -448,6 +459,42 @@ mod tests {
         drop(permit);
         assert_eq!(pending.await.unwrap(), "body");
         assert!(observers.state.lock().unwrap().active.is_empty());
+    }
+
+    #[tokio::test]
+    async fn cancellation_while_waiting_for_budget_never_dispatches_blocking_work() {
+        use std::sync::atomic::AtomicBool;
+        struct Dropped(Arc<AtomicBool>);
+        impl Drop for Dropped {
+            fn drop(&mut self) {
+                self.0.store(true, Ordering::SeqCst);
+            }
+        }
+        let semaphore = Arc::new(tokio::sync::Semaphore::new(1));
+        let (started, entered) = tokio::sync::oneshot::channel();
+        let (finish, resume_first) = std::sync::mpsc::channel();
+        let first = tokio::spawn(run_observer_work(semaphore.clone(), move || {
+            started.send(()).unwrap();
+            let _ = resume_first.recv();
+        }));
+        entered.await.unwrap(); // A real blocking callback now owns the budget.
+        let dropped = Arc::new(AtomicBool::new(false));
+        let marker = Dropped(dropped.clone());
+        let (release, resume) = std::sync::mpsc::channel();
+        let mut pending = Box::pin(run_observer_work(semaphore, move || {
+            let _ = resume.recv();
+            drop(marker);
+        }));
+        assert!(futures_util::poll!(&mut pending).is_pending());
+        drop(pending);
+        // Cancellation must drop the unsubmitted closure synchronously. If the
+        // permit is bypassed, a queued/running blocking job retains the marker
+        // until release, independently of OS scheduling or executor speed.
+        let cancelled_before_dispatch = dropped.load(Ordering::SeqCst);
+        let _ = release.send(()); // Always unblock a regressed implementation.
+        let _ = finish.send(());
+        first.await.unwrap().unwrap();
+        assert!(cancelled_before_dispatch);
     }
 
     #[test]

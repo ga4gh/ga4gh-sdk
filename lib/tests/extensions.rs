@@ -1182,12 +1182,8 @@ async fn real_observer_callbacks_wait_for_the_shared_reply_budget() {
     })
     .await
     .unwrap();
-    assert!(tokio::time::timeout(
-        Duration::from_millis(100),
-        entered(&dir.path().join("a.2.entered"))
-    )
-    .await
-    .is_err());
+    // Gate exclusion is checked without timing assumptions by the host's
+    // cancellation_while_waiting_for_budget_never_dispatches_blocking_work test.
     fs::write(dir.path().join("b.1.release"), b"").unwrap();
     assert_eq!(first.await.unwrap(), "{}");
     entered(&dir.path().join("a.2.entered")).await;
