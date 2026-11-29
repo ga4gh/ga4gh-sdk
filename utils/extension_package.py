@@ -12,6 +12,9 @@ import shutil
 import subprocess
 import tempfile
 
+# SDK v1 installation policy; see lib/src/utils/extension.rs.
+MAX_ARTIFACT_BYTES = 512 * 1024 * 1024
+
 
 def _single(values, description):
     values = list(values)
@@ -25,9 +28,13 @@ def publish(destination, artifact, descriptor, readme):
 
     A failed preparation/publication leaves the previous manifest and its
     referenced library available. Old digest-qualified artifacts are retained.
+    The caller keeps inputs stable and exclusively owns the destination. The
+    README is a convenience copy, not part of the manifest/library commit point.
     """
     destination = Path(destination).resolve()
     artifact = Path(artifact)
+    if artifact.stat().st_size > MAX_ARTIFACT_BYTES:
+        raise ValueError("Native artifact exceeds the SDK installation size limit")
     metadata = json.loads(Path(descriptor).read_text(encoding="utf-8"))
     if not isinstance(metadata, dict):
         raise ValueError("The provider descriptor must be a JSON object")
@@ -36,8 +43,12 @@ def publish(destination, artifact, descriptor, readme):
         stage = Path(temporary)
         library = stage / artifact.name
         digest = hashlib.sha512()
+        copied = 0
         with artifact.open("rb") as source, library.open("wb") as target:
             for chunk in iter(lambda: source.read(1 << 20), b""):
+                copied += len(chunk)
+                if copied > MAX_ARTIFACT_BYTES:
+                    raise ValueError("Native artifact exceeds the SDK installation size limit")
                 target.write(chunk)
                 digest.update(chunk)
         hexdigest = digest.hexdigest()
@@ -61,6 +72,8 @@ def package_native_extension(*, project_dir, cargo_package, library_target,
     resolved from the caller's working directory; a custom relative README is
     resolved from project_dir. Cargo's target-directory/target environment is
     inherited, while the executable is always the literal cargo command.
+    The caller exclusively owns the build outputs and destination for the call;
+    use separate target/output trees or serialize builds/packaging externally.
 
     Raises ValueError on missing/ambiguous artifacts or a non-object descriptor;
     Cargo and filesystem failures propagate without switching the manifest.
@@ -70,7 +83,9 @@ def package_native_extension(*, project_dir, cargo_package, library_target,
                "--lib", "--message-format=json-render-diagnostics"]
     if not debug:
         command.append("--release")
-    output = subprocess.check_output(
+    # Trusted authoring parameters only: fixed cargo/build, literal argv atoms,
+    # shell=False, and no destination or service data in the command.
+    output = subprocess.check_output(  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit
         command, cwd=project_dir, text=True, encoding="utf-8", shell=False,
     )
     messages = [json.loads(line) for line in output.splitlines()]

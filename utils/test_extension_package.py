@@ -2,6 +2,7 @@
 
 import copy
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -132,9 +133,11 @@ class PackageTest(unittest.TestCase):
 
     def test_interrupted_rebuild_preserves_published_artifact(self):
         self.artifact.write_bytes(b"first")
+        self.readme.write_bytes(b"first instructions")
         manifest_path = publish(self.destination, self.artifact, self.descriptor, self.readme)
         previous = json.loads(manifest_path.read_text())
         self.artifact.write_bytes(b"second")
+        self.readme.write_bytes(b"second instructions")
         replace = Path.replace
 
         def interrupt(source, target):
@@ -145,11 +148,36 @@ class PackageTest(unittest.TestCase):
         with patch.object(Path, "replace", interrupt), self.assertRaises(OSError):
             publish(self.destination, self.artifact, self.descriptor, self.readme)
         self.assertEqual(json.loads(manifest_path.read_text()), previous)
+        # Preserve the existing manifest-last contract: README is a convenience
+        # copy and is not a transactionally selected/versioned package member.
+        self.assertEqual((self.destination / "README.md").read_bytes(), b"second instructions")
         publish(self.destination, self.artifact, self.descriptor, self.readme)
         current = json.loads(manifest_path.read_text())
         for record, expected in [(previous, b"first"), (current, b"second")]:
             self.assertEqual((self.destination / record["path"]).read_bytes(), expected)
             self.assertEqual(record["digest"], hashlib.sha512(expected).hexdigest())
+
+    def test_oversized_and_growing_artifacts_leave_previous_package_selected(self):
+        manifest_path = publish(self.destination, self.artifact, self.descriptor, self.readme)
+        previous = manifest_path.read_bytes()
+        old_library = self.destination / json.loads(previous)["path"]
+        with patch("extension_package.MAX_ARTIFACT_BYTES", 4):
+            self.artifact.write_bytes(b"large")
+            with self.assertRaisesRegex(ValueError, "installation size limit"):
+                publish(self.destination, self.artifact, self.descriptor, self.readme)
+            self.artifact.write_bytes(b"ok")
+            original_open = Path.open
+
+            def growing_source(path, mode="r", *args, **kwargs):
+                if path == self.artifact and mode == "rb":
+                    return io.BytesIO(b"grew beyond the stat size")
+                return original_open(path, mode, *args, **kwargs)
+
+            with patch.object(Path, "open", growing_source):
+                with self.assertRaisesRegex(ValueError, "installation size limit"):
+                    publish(self.destination, self.artifact, self.descriptor, self.readme)
+        self.assertEqual(manifest_path.read_bytes(), previous)
+        self.assertEqual(old_library.read_bytes(), b"native library bytes")
 
     def test_invalid_descriptor_preserves_previous_manifest(self):
         manifest_path = publish(self.destination, self.artifact, self.descriptor, self.readme)

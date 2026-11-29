@@ -324,6 +324,23 @@ existing users; cleanup belongs to a separate lifecycle operation. Packaging
 does not load the native library. Installation, compatibility checks, enabling
 and native execution continue to belong to the manager/caller.
 
+The current SDK installation limit is 512 MiB per library; packaging checks
+both the initial file size and the bytes streamed before switching the manifest.
+
+The caller owns build scheduling. Keep build inputs/outputs stable and use a
+dedicated `CARGO_TARGET_DIR` and destination for an invocation, or serialize
+builds and packaging externally. This helper does not coordinate concurrent
+writers to Cargo's mutable outputs or decide which package version should win.
+The manifest replacement selects the completed package; intentionally publishing
+an older build is allowed.
+
+The atomic selection covers the manifest and its already prepared library.
+`README.md` is a convenience copy written before that commit point and may have
+been updated if manifest replacement subsequently fails. There is no atomic
+transaction over all directory entries. Use a fresh destination per build and
+retain those directories when complete, version-specific documentation snapshots
+are required. This preserves the existing wrappers' publication behavior.
+
 Run `make extension-package-tests` for shared publication and Cargo-selection
 regressions. Provider-specific wrapper tests check only provider selection;
 `make workflow-extension` also packages and exercises the actual native provider.
