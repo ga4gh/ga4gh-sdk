@@ -62,8 +62,10 @@ impl PyServiceInfo {
 
     /// Returns the latest opaque observer results and artifact metadata.
     ///
-    /// Results and artifact content may contain sensitive evidence. Temporary
-    /// paths remain valid while the reader retains the corresponding records.
+    /// Results, endpoint URLs and artifact content may contain sensitive data.
+    /// The returned snapshot owns content, but does not pin temporary files.
+    /// Paths remain valid only while the reader retains the records; a concurrent
+    /// replacement or eviction can invalidate them. Use content for a stable copy.
     /// An HTTP failure retains previous records with their original timestamps.
     /// The cache retains at most 16 completed endpoints and 64 MiB of encoded replies.
     ///

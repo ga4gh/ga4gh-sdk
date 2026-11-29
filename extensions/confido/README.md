@@ -172,7 +172,11 @@ associated with the actual requested endpoint, exact response digest and local
 observation time. Evidence also lives in private temporary files; artifact labels
 never become paths. Rust records retain those files until their last owner is
 dropped. Python paths live until the reader replaces or releases the record.
-Default record diagnostics exclude evidence and result contents.
+Returned endpoint URLs may include sensitive query/userinfo data, alongside
+sensitive evidence/results; accessing records is explicit. Default record Debug
+omits these values. Python dictionaries own their content snapshots but do not
+pin files: concurrent replacement can invalidate a returned temporary path.
+Use the returned content when a stable snapshot is required.
 
 Records for different endpoints are retained independently. Missing evidence or
 observer failure replaces an older appraisal for the same endpoint; an older
@@ -183,7 +187,8 @@ not cached permission to send traffic. Observers are opt-in on the `ServiceInfo`
 reader; TES/WES discovery and the CLI do not implicitly load extensions.
 The cache keeps at most 16 completed endpoints and 64 MiB of encoded observer
 replies (including retained native error payloads) in total, evicting older records
-only when a new observation is committed.
+only when a new observation is committed. Cache recency follows commit order;
+per-endpoint request-start order separately prevents stale publication.
 A provider exceeding the remaining per-endpoint budget produces an observer
 failure instead of retained output. This encoded-size budget does not bound
 allocator overhead, native-internal allocations, or records retained by callers.

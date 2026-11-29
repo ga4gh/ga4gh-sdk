@@ -37,14 +37,23 @@ static void pause_ms(void) {
 #error Define TARGET_TRIPLE to the host Rust target triple
 #endif
 
+#ifdef OBSERVER_FIXTURE
+#define OBSERVER_CAPS ",\"ga4gh.service-info.observer\":[1]"
+#else
+#define OBSERVER_CAPS ""
+#endif
+
 static const char descriptor[] =
     "{\"name\":\"" PLUGIN_NAME "\",\"version\":\"" PLUGIN_VERSION
-    "\",\"target\":\"" TARGET_TRIPLE "\",\"abi_version\":1,\"capabilities\":{\"test\":[1,2]}}";
+    "\",\"target\":\"" TARGET_TRIPLE "\",\"abi_version\":1,\"capabilities\":{\"test\":[1,2]" OBSERVER_CAPS "}}";
 
 typedef struct {
     unsigned char *configuration;
     size_t configuration_len;
     size_t pending_buffers;
+#ifdef OBSERVER_FIXTURE
+    size_t observer_calls;
+#endif
     char drop_path[2048];
 } Instance;
 
@@ -131,6 +140,28 @@ static int32_t invoke(
 ) {
     Instance *instance = (Instance *)handle;
     int32_t status = 0;
+#ifdef OBSERVER_FIXTURE
+    if (bytes_equal(capability, "ga4gh.service-info.observer") && revision == 1 &&
+        bytes_equal(operation, "on_response")) {
+        char suffix[64];
+        char entered[2048];
+        char release[2048];
+        Ga4ghBytes prefix = {instance->configuration, instance->configuration_len};
+        instance->observer_calls++;
+        snprintf(suffix, sizeof(suffix), ".%zu.entered", instance->observer_calls);
+        path_string(entered, sizeof(entered), prefix, suffix);
+        snprintf(suffix, sizeof(suffix), ".%zu.release", instance->observer_calls);
+        path_string(release, sizeof(release), prefix, suffix);
+        touch_file(entered, "entered");
+        if (!wait_for_release(release)) {
+            return 10;
+        }
+        static const char reply[] = "{\"result\":{\"observed\":true},\"artifacts\":[{\"name\":\"reply\",\"media_type\":\"text/plain\",\"content\":\"native reply\"}]}";
+        *output = copy_bytes((const unsigned char *)reply, sizeof(reply) - 1);
+        instance->pending_buffers++;
+        return 0;
+    }
+#endif
     if (!bytes_equal(capability, "test") || (revision != 1 && revision != 2)) {
         return 9;
     }

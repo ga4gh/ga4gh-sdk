@@ -38,12 +38,41 @@ fn status(error: confido_core::VerificationError) -> i32 {
     }
 }
 
+// Retain only the target value. Other Service Info fields are skipped without
+// building a map of keys/tree nodes/raw boxes for the entire untrusted object.
+struct Evidence<'a>(Option<&'a serde_json::value::RawValue>);
+impl<'de> Deserialize<'de> for Evidence<'de> {
+    fn deserialize<D: serde::Deserializer<'de>>(decoder: D) -> Result<Self, D::Error> {
+        struct Visitor;
+        impl<'de> serde::de::Visitor<'de> for Visitor {
+            type Value = Evidence<'de>;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a Service Info object")
+            }
+            fn visit_map<M: serde::de::MapAccess<'de>>(
+                self,
+                mut map: M,
+            ) -> Result<Self::Value, M::Error> {
+                let mut evidence = None;
+                while let Some(key) = map.next_key::<String>()? {
+                    if key == "attestation" {
+                        evidence = Some(map.next_value()?);
+                    } else {
+                        map.next_value::<serde::de::IgnoredAny>()?;
+                    }
+                }
+                Ok(Evidence(evidence))
+            }
+        }
+        decoder.deserialize_map(Visitor)
+    }
+}
+
 fn on_response(configuration: &Configuration, response: &[u8]) -> Result<Vec<u8>, i32> {
     // RawValue preserves the exact embedded AttestationResponse JSON. The SDK
     // does not know this field name or the Evidentia data model.
-    let fields: std::collections::BTreeMap<String, Box<serde_json::value::RawValue>> =
-        serde_json::from_slice(response).map_err(|_| INVALID_INPUT)?;
-    let Some(evidence) = fields.get("attestation") else {
+    let Evidence(evidence) = serde_json::from_slice(response).map_err(|_| INVALID_INPUT)?;
+    let Some(evidence) = evidence else {
         return serde_json::to_vec(&serde_json::json!({"result":{"status":"missing_evidence"}}))
             .map_err(|_| VERIFIER_FAILURE);
     };
@@ -214,6 +243,25 @@ pub extern "C" fn ga4gh_extension_get_api_v1() -> *const abi::ApiV1 {
 mod tests {
     use super::*;
     use confido_core::{VerificationError, VerificationErrorKind::*};
+
+    #[test]
+    fn selective_extraction_preserves_null_and_raw_bytes_among_many_fields() {
+        let config = Configuration { appraisal: None };
+        let mut response = String::from("{");
+        for n in 0..50_000 {
+            response.push_str(&format!("\"field{n}\":0,"));
+        }
+        response.push_str(r#""attestation":{ "exact" : [1, 2] }}"#);
+        let reply: serde_json::Value =
+            serde_json::from_slice(&on_response(&config, response.as_bytes()).unwrap()).unwrap();
+        assert_eq!(reply["artifacts"][0]["content"], r#"{ "exact" : [1, 2] }"#);
+        let reply: serde_json::Value =
+            serde_json::from_slice(&on_response(&config, br#"{"attestation":null}"#).unwrap())
+                .unwrap();
+        assert_eq!(reply["result"]["status"], "not_appraised");
+        assert_eq!(reply["artifacts"][0]["content"], "null");
+        assert_eq!(on_response(&config, b"{} trailing"), Err(INVALID_INPUT));
+    }
 
     #[test]
     fn backend_error_categories_map_to_sdk_abi_statuses() {

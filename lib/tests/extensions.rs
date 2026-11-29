@@ -1163,3 +1163,103 @@ async fn load_checks_target_abi_and_digest_before_executing_bytes() {
         ExtensionErrorKind::UnsupportedAbi
     );
 }
+
+#[tokio::test]
+async fn real_observer_callbacks_wait_for_the_shared_reply_budget() {
+    async fn entered(path: &Path) {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while !path.exists() {
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+        })
+        .await
+        .unwrap();
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let library = compile(
+        dir.path(),
+        "observer-fixture",
+        "1.0.0",
+        &[("OBSERVER_FIXTURE", "1")],
+    );
+    let path = manifest(
+        dir.path(),
+        "observer-fixture",
+        "1.0.0",
+        library.to_str().unwrap(),
+        &fs::read(&library).unwrap(),
+    );
+    edit(&path, |m| {
+        m["capabilities"]["ga4gh.service-info.observer"] = json!([1])
+    });
+    let mut manager = manager(dir.path());
+    manager.add_extension(path).await.unwrap();
+    manager.enable_extension("observer-fixture").unwrap();
+    let resolved = manager
+        .resolve(
+            "observer-fixture",
+            None,
+            None,
+            &[("ga4gh.service-info.observer".into(), vec![1])].into(),
+        )
+        .unwrap();
+    let a = dir.path().join("a");
+    let b = dir.path().join("b");
+    let instances = vec![
+        unsafe { manager.create_instance(&resolved, &input(&a)) }.unwrap(),
+        unsafe { manager.create_instance(&resolved, &input(&b)) }.unwrap(),
+    ];
+    let mut server = mockito::Server::new_async().await;
+    let response = server
+        .mock("GET", "/service-info")
+        .with_body("{}")
+        .expect(2)
+        .create_async()
+        .await;
+    let config = Configuration::new(server.url().parse().unwrap());
+    let client = ga4gh_sdk::clients::serviceinfo::ServiceInfo::new(&config)
+        .unwrap()
+        .with_observers(instances)
+        .unwrap();
+    let first = client.clone();
+    let first = tokio::spawn(async move { first.get_raw().await.unwrap() });
+    entered(&dir.path().join("a.1.entered")).await;
+    fs::write(dir.path().join("a.1.release"), b"").unwrap();
+    entered(&dir.path().join("b.1.entered")).await;
+    // Instance A is free while B blocks the first pipeline. Its own native
+    // mutex cannot prevent A's second callback; the shared host permit must.
+    let second = client.clone();
+    let second = tokio::spawn(async move { second.get_raw().await.unwrap() });
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !response.matched_async().await {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(tokio::time::timeout(
+        Duration::from_millis(100),
+        entered(&dir.path().join("a.2.entered"))
+    )
+    .await
+    .is_err());
+    fs::write(dir.path().join("b.1.release"), b"").unwrap();
+    assert_eq!(first.await.unwrap(), "{}");
+    entered(&dir.path().join("a.2.entered")).await;
+    fs::write(dir.path().join("a.2.release"), b"").unwrap();
+    entered(&dir.path().join("b.2.entered")).await;
+    fs::write(dir.path().join("b.2.release"), b"").unwrap();
+    assert_eq!(second.await.unwrap(), "{}");
+    let records = client.extension_records();
+    assert_eq!(records.len(), 2);
+    for record in records {
+        assert!(record.error.is_none());
+        assert_eq!(record.result.as_ref().unwrap()["observed"], true);
+        assert_eq!(record.artifacts[0].content(), "native reply");
+        assert_eq!(
+            fs::read_to_string(record.artifacts[0].path()).unwrap(),
+            "native reply"
+        );
+    }
+    response.assert_async().await;
+}

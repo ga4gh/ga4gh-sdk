@@ -61,6 +61,7 @@ class ConfidoIntegration(unittest.TestCase):
                 self.assertEqual(latest["result"]["status"], "missing_evidence")
                 self.assertEqual(latest["artifacts"], [])
                 self.assertFalse(path.exists())
+                self.assertEqual(json.loads(record["artifacts"][0]["content"]), evidence)
         finally:
             server.shutdown()
             thread.join()

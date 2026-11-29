@@ -454,3 +454,26 @@ async fn cancelled_fetches_preserve_full_cache_and_release_pending_capacity() {
     assert_eq!(client.extension_records().len(), 16);
     server.join().unwrap();
 }
+
+#[tokio::test]
+async fn endpoint_queries_are_explicit_record_data_and_excluded_from_debug() {
+    let mut server = mockito::Server::new_async().await;
+    let response = server
+        .mock("GET", "/service-info")
+        .match_query(mockito::Matcher::Any)
+        .with_body(body(None))
+        .create_async()
+        .await;
+    let (_dir, _manager, reader) = reader(&server.url(), None).await;
+    reader
+        .get_at("service-info?token=PRIVATE_QUERY")
+        .await
+        .unwrap();
+    let record = reader.extension_records().pop().unwrap();
+    assert_eq!(
+        record.endpoint,
+        format!("{}/service-info?token=PRIVATE_QUERY", server.url())
+    );
+    assert!(!format!("{record:?}").contains("PRIVATE_QUERY"));
+    response.assert_async().await;
+}

@@ -50,6 +50,7 @@ pub struct ExtensionRecord {
     /// The loaded native provider's name.
     pub provider: String,
     /// Actual requested URL, independent of any identity claimed in the body.
+    /// Explicitly accessed data: may include sensitive query parameters or userinfo.
     pub endpoint: String,
     /// SHA-256 of the exact response passed to the observer.
     pub response_sha256: String,
@@ -146,7 +147,7 @@ struct Pending {
     in_flight: usize,
 }
 struct EndpointRecords {
-    latest_started: u64,
+    committed_order: u64,
     records: Vec<Arc<ExtensionRecord>>,
     retained_bytes: usize,
 }
@@ -249,10 +250,11 @@ impl Observers {
             .get(&endpoint)
             .is_some_and(|p| p.latest_started == sequence)
         {
+            let committed_order = self.next.fetch_add(1, Ordering::Relaxed);
             state.records.insert(
                 endpoint,
                 EndpointRecords {
-                    latest_started: sequence,
+                    committed_order,
                     records,
                     retained_bytes,
                 },
@@ -268,7 +270,7 @@ impl Observers {
                 let oldest = state
                     .records
                     .iter()
-                    .min_by_key(|(_, entry)| entry.latest_started)
+                    .min_by_key(|(_, entry)| entry.committed_order)
                     .map(|(endpoint, _)| endpoint.clone());
                 if let Some(oldest) = oldest {
                     state.records.remove(&oldest);
@@ -336,14 +338,33 @@ mod tests {
             .observe("baseline".into())
             .await
             .unwrap();
-        let original_sequence = observers.state.lock().unwrap().records["endpoint"].latest_started;
+        let original_sequence = observers.state.lock().unwrap().records["endpoint"].committed_order;
         let older = observers.begin("endpoint".into()).unwrap();
         let newer = observers.begin("endpoint".into()).unwrap();
         drop(newer);
         older.observe("stale".into()).await.unwrap();
         let state = observers.state.lock().unwrap();
-        assert_eq!(state.records["endpoint"].latest_started, original_sequence);
+        assert_eq!(state.records["endpoint"].committed_order, original_sequence);
         assert!(state.active.is_empty());
+    }
+
+    #[tokio::test]
+    async fn late_completion_is_retained_by_commit_recency() {
+        let observers = Arc::new(Observers::new(vec![]).unwrap());
+        let older = observers.begin("slow".into()).unwrap();
+        for n in 0..MAX_ENDPOINTS {
+            observers
+                .begin(format!("other{n}"))
+                .unwrap()
+                .observe("body".into())
+                .await
+                .unwrap();
+        }
+        older.observe("late body".into()).await.unwrap();
+        let state = observers.state.lock().unwrap();
+        assert_eq!(state.records.len(), MAX_ENDPOINTS);
+        assert!(state.records.contains_key("slow"));
+        assert!(!state.records.contains_key("other0"));
     }
 
     #[tokio::test]

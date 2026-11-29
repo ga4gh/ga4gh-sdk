@@ -182,8 +182,10 @@ async fn one_registered_method_calls_confido_from_the_existing_sdk_api() {
         assert_eq!(method.call(&invalid).unwrap_err().status, Some(1));
     }
     // Delegation preserves Confido's canonical version/error semantics at the ABI.
-    let huge_version = String::from_utf8(changed(|_| {}))
-        .unwrap()
+    // Policy is base64, so the only literal schema_version is the outer field.
+    let envelope = String::from_utf8(changed(|_| {})).unwrap();
+    assert_eq!(envelope.matches("\"schema_version\":2").count(), 1);
+    let huge_version = envelope
         .replacen(
             "\"schema_version\":2",
             "\"schema_version\":18446744073709551616",
