@@ -208,7 +208,20 @@ async fn fragments_share_one_observation_and_keep_relative_transport_paths() {
         .await;
     let (_dir, _manager, client) = reader(&server.url()).await;
     client.get_at("service-info#first").await.unwrap();
-    let old_path = client.extension_records()[0].artifacts[0].path().to_owned();
+    let retained = client.extension_records().pop().unwrap();
+    let old_path = retained.artifacts[0].path().to_owned();
+    assert_eq!(
+        fs::read_to_string(&old_path).unwrap(),
+        body(Some(&report()))
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            fs::metadata(&old_path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+    }
     first.remove_async().await;
     let second = server
         .mock("GET", "/service-info")
@@ -223,6 +236,8 @@ async fn fragments_share_one_observation_and_keep_relative_transport_paths() {
         format!("{}/service-info", server.url())
     );
     assert_eq!(records[0].artifacts[0].content(), body(None));
+    assert!(old_path.exists());
+    drop(retained);
     assert!(!old_path.exists());
     second.assert_async().await;
 }

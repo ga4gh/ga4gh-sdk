@@ -1,26 +1,17 @@
-use base64::{engine::general_purpose::STANDARD, Engine};
 use ga4gh_sdk::{
     clients::serviceinfo::{ServiceInfo, OBSERVER_CAPABILITY},
     utils::{configuration::Configuration, extension_manager::ExtensionManager},
 };
 use serde_json::{json, Value};
-use std::{env, fs, sync::Arc};
+use std::env;
 
 fn local_appraisal() -> Value {
-    serde_json::from_slice::<Value>(include_bytes!("observer-configuration.json")).unwrap()
-        ["appraisal"]
+    serde_json::from_slice::<Value>(include_bytes!("../examples/observer-configuration.json"))
+        .unwrap()["appraisal"]
         .clone()
 }
 fn report() -> String {
-    let bytes = STANDARD
-        .decode(
-            serde_json::from_slice::<Value>(include_bytes!("synthetic.json")).unwrap()["inputs"]
-                ["report"]
-                .as_str()
-                .unwrap(),
-        )
-        .unwrap();
-    serde_json::to_string_pretty(&serde_json::from_slice::<Value>(&bytes).unwrap()).unwrap()
+    r#"{ "sdk_marker" : [1, 2] }"#.into()
 }
 fn body(report: Option<&str>) -> String {
     let info = r#""id":"PEER_CLAIMED_ID", "name":"service", "type":{"group":"g","artifact":"tes","version":"1"}, "organization":{"name":"o","url":"https://o.example"},"version":"1""#;
@@ -63,90 +54,38 @@ async fn reader(
 }
 
 #[tokio::test]
-async fn raw_evidence_appraisal_and_files_belong_to_the_configured_service() {
+async fn extracted_bytes_and_local_configuration_are_delegated_to_the_backend() {
     let mut server = mockito::Server::new_async().await;
-    let raw_report = report();
-    let raw = body(Some(&raw_report));
+    let evidence = report();
+    let raw = body(Some(&evidence));
     let raw = format!("{},\"policy\":\"PEER_POLICY\",\"context\":{{\"expected_nonce_base64\":\"PEER_NONCE\",\"evaluation_unix_seconds\":0}}}}", raw.strip_suffix('}').unwrap());
     let response = server
         .mock("GET", "/service-info")
         .with_body(&raw)
         .create_async()
         .await;
-    let (_directory, mut manager, client) = reader(&server.url(), Some(local_appraisal())).await;
-    let clone = client.clone();
-    manager.disable_extension("confido").unwrap(); // retained instance continues
-    let info = client.get().await.unwrap();
-    assert_eq!(info.id, "PEER_CLAIMED_ID");
-    let record = client.extension_records().pop().unwrap();
-    assert!(record.error.is_none());
-    assert_eq!(record.provider, "confido");
-    assert_eq!(record.endpoint, format!("{}/service-info", server.url()));
-    assert_eq!(record.response_sha256, confido_core::sha256(raw.as_bytes()));
-    let result: Value = serde_json::from_str(record.result.as_ref().unwrap().get()).unwrap();
     let local = local_appraisal();
     let verifier =
         confido_core::PreparedVerifier::from_json(&serde_json::to_vec(&local["verifier"]).unwrap())
             .unwrap();
     let context =
         confido_core::decode_context_json(&serde_json::to_vec(&local["context"]).unwrap()).unwrap();
-    assert_eq!(
-        result,
-        serde_json::to_value(verifier.verify(raw_report.as_bytes(), &context).unwrap()).unwrap()
-    );
-    assert_eq!(record.artifacts[0].content(), raw_report);
-    let path = record.artifacts[0].path().to_owned();
-    assert_eq!(fs::read_to_string(&path).unwrap(), raw_report);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        assert_eq!(
-            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
-            0o600
-        );
-    }
-    assert_eq!(
-        format!("{record:?}"),
-        format!(
-        "ExtensionRecord {{ provider: \"confido\", response_sha256: \"{}\", failed: false, .. }}",
-        confido_core::sha256(raw.as_bytes())
-    )
-    );
-    assert!(Arc::ptr_eq(&record, &clone.extension_records()[0]));
-    let other = server
-        .mock("GET", "/another-service-info")
-        .with_body(body(None))
-        .create_async()
-        .await;
-    client.get_at("another-service-info").await.unwrap();
-    {
-        let records = client.extension_records();
-        assert_eq!(records.len(), 2);
-        assert!(records.iter().any(|r| Arc::ptr_eq(r, &record)));
-    }
-    other.assert_async().await;
+    let expected =
+        serde_json::to_value(verifier.verify(evidence.as_bytes(), &context).unwrap()).unwrap();
+    let (_directory, _manager, client) = reader(&server.url(), Some(local)).await;
+    client.get_raw().await.unwrap();
+    let record = client.extension_records().pop().unwrap();
+    assert!(record.error.is_none());
+    let actual: Value = serde_json::from_str(record.result.as_ref().unwrap().get()).unwrap();
+    assert_eq!(actual, expected); // transport/delegation, not an expected verdict
+    assert_eq!(record.artifacts[0].name, "evidence");
+    assert_eq!(record.artifacts[0].media_type, "application/json");
+    assert_eq!(record.artifacts[0].content(), evidence);
     response.assert_async().await;
-    drop(response);
-    let missing = server
-        .mock("GET", "/service-info")
-        .with_body(body(None))
-        .create_async()
-        .await;
-    clone.get().await.unwrap();
-    let latest = clone.extension_records().pop().unwrap();
-    assert_eq!(
-        serde_json::from_str::<Value>(latest.result.as_ref().unwrap().get()).unwrap()["status"],
-        "missing_evidence"
-    );
-    assert!(latest.artifacts.is_empty());
-    assert!(path.exists()); // explicitly retained historical record owns its file
-    drop(record);
-    assert!(!path.exists());
-    missing.assert_async().await;
 }
 
 #[tokio::test]
-async fn missing_policy_collects_evidence_and_invalid_inputs_do_not_become_trusted() {
+async fn collection_mode_and_invalid_json_use_adapter_states() {
     let mut server = mockito::Server::new_async().await;
     let report = report();
     let response = server
@@ -198,9 +137,5 @@ async fn near_body_limit_evidence_survives_json_string_transport_expansion() {
     let record = client.extension_records().pop().unwrap();
     assert!(record.error.is_none());
     assert_eq!(record.artifacts[0].content(), evidence);
-    assert_eq!(
-        fs::read_to_string(record.artifacts[0].path()).unwrap(),
-        evidence
-    );
     response.assert_async().await;
 }

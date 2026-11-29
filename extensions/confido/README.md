@@ -169,8 +169,10 @@ Migration: the previous experimental `{"appraisal": <verification-input-v2>}`
 template is no longer accepted. Split its local material/policy into
 `appraisal.verifier`, move its context to `appraisal.context`, and remove its
 report. Standalone `appraise` continues accepting invocation-v2 unchanged.
-[`tests/observer-configuration.json`](tests/observer-configuration.json) is an
-executable synthetic example; its test keys/reference are not deployment inputs.
+[`examples/observer-configuration.json`](examples/observer-configuration.json)
+shows the local configuration shape with empty endorsement/reference inputs and
+all-zero placeholder policy pins. It cannot establish trust in a service; supply
+locally approved real policy/material for actual appraisal.
 
 With configuration `{}`, evidence is collected with `status: not_appraised`.
 An absent field yields `status: missing_evidence`. With local appraisal configuration, `result`
@@ -261,32 +263,28 @@ This follows the RATS separation between appraisal and the relying party's
 decision; the local result is not a signed transferable token.
 
 Run `make confido-extension`, then `make confido-python PYTHON=python` with a
-matching base SDK wheel installed. Rust and Python install the same real native
-provider into temporary registries and compare two fixed backend-owned signed
-fixtures plus representative invocation/configuration failures. The adapter
-asserts complete result delegation, support metadata projection, typed-error to
-ABI mapping, local-input routing, exact evidence bytes, and retained handles.
-It does not mutate signatures, re-enrol references or repeat the Verifier's full
-decoder/policy/cryptographic scenario matrix.
+matching base SDK wheel installed. The native smoke test makes one completed
+invocation of the real backend with empty evidence/material, then checks complete
+result passthrough against a direct backend call. It does not assert an expected
+attestation verdict. Python replays the same invocation and classified API failures.
+The adapter tests cover dispatch, metadata projection, status mapping, local-input
+routing and byte preservation. Service Info tests use opaque marker JSON and
+exercise collection/missing states and transport-size expansion.
 
-Fixture provenance at the pinned backend revision:
+The SDK contains no signed evidence fixtures, AMD certificate chains, vTPM quotes
+or enrolled reference materials. The only sample configuration has empty material
+and the all-zero example policy from Confido's published configuration fixture;
+it exists to exercise initialization and argument forwarding, not appraisal rules.
+Generic loader concurrency/lifetime and host file-permission/cache tests use the
+shared C fixture outside this provider's tests.
 
-- `tests/synthetic.json` and `tests/negative.json` are unmodified copies of
-  Confido's `verifier/tests/fixtures/sdk-synthetic-request.json` and
-  `sdk-negative-request.json`.
-- `tests/observer-configuration.json` only composes Confido's
-  `sdk-prepared-configuration.json` and `sdk-expected-context.json` into the
-  adapter's outer `appraisal.verifier`/`appraisal.context` settings.
-
-Confido's [request regressions](https://github.com/genxnetwork/confido/blob/dc5b3633385a92ebcff447a849c7b7cdd6c0047a/verifier/src/request/tests.rs),
+Correct positive/negative appraisals, signatures, measurements, expected-context
+semantics, decoder limits and other Verifier behavior belong to Confido's
+[request regressions](https://github.com/genxnetwork/confido/blob/dc5b3633385a92ebcff447a849c7b7cdd6c0047a/verifier/src/request/tests.rs),
 [appraisal tests](https://github.com/genxnetwork/confido/blob/dc5b3633385a92ebcff447a849c7b7cdd6c0047a/verifier/src/verify/tests.rs)
-and [prepared API tests](https://github.com/genxnetwork/confido/blob/dc5b3633385a92ebcff447a849c7b7cdd6c0047a/verifier/src/prepared/tests.rs)
-own the domain-validation matrix. These fixtures use synthetic ARK/ASK/VCEK and
-AK keys, an SNP report, a signed quote and an enrolled IMA reference; private keys
-are not included. They are not captured hardware reports or real AMD trust
-anchors. Fixture tests establish adapter behaviour, not a production attester or
-live TLS guarantee. Source links identify test ownership; the completed test
-steps below record execution for [#72](https://github.com/ga4gh/ga4gh-sdk/issues/72).
+and [prepared API tests](https://github.com/genxnetwork/confido/blob/dc5b3633385a92ebcff447a849c7b7cdd6c0047a/verifier/src/prepared/tests.rs).
+Their signed synthetic fixtures stay in that repository. The following run
+evidence demonstrates those domain scenarios at the selected Verifier revision.
 
 ### Verifier execution evidence
 
@@ -296,20 +294,15 @@ merged through [JAN PR #16](https://github.com/jandigitrust/confido/pull/16).
 Local locked verifier tests on that merged revision passed all 29 tests, and
 Clippy with `--all-targets -- -D warnings` passed.
 
-The CI evidence below ran on reviewed head `bd237a2ac0c1dcbed548e9d60820a93acc6399df`.
-That head and the selected squash-merge commit have the identical Git tree
-`763a2a17cf715e34c6c10b5a7f099d2e48d5693e`; the merge changed commit identity,
-not source. [CI run 46296898872](https://github.com/jandigitrust/confido/actions/runs/46296898872)
-therefore records execution on the same source tree, separately from the direct
-local run on the selected commit.
+The exact merged commit's upstream
+[Test CI run 46297784203](https://github.com/genxnetwork/confido/actions/runs/46297784203)
+passed, including the [portable job](https://github.com/genxnetwork/confido/actions/runs/46297784203/job/141455580619):
+locked verifier/client tests, CLI build and dependency guard, installed Python
+tests, and browser/WASM checks. This records execution of the owning Verifier
+tests rather than copying their attestation scenarios into the SDK.
 
-| Completed step | Result and coverage |
-| --- | --- |
-| [Core and CLI, step 5](https://github.com/jandigitrust/confido/actions/runs/46296898872/job/141452822948#step:5:1) | Passed: locked verifier and client test suites, CLI build and portable dependency guard. The verifier run includes the request, appraisal and prepared modules linked above, covering signature/measurement/reference/context rejection, unsupported profiles/versions, decoder/resource boundaries, typed technical failures and prepared/raw parity. |
-
-This evidence refers to that completed step at that commit, independently of
-later steps in the same job. It establishes automated fixture/contract coverage;
-it does not establish production-TEE appraisal or live TLS session binding.
+These are automated fixture/contract checks; they do not establish production-TEE
+appraisal or live TLS session binding.
 
 Generic host cache, budget, cancellation and artifact-lifecycle tests live in
 `lib/tests/serviceinfo_observers.rs` and use the shared opaque C fixture without

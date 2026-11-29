@@ -1,6 +1,5 @@
 """The existing Python SDK invokes the same native method as Rust."""
 import base64
-from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -16,8 +15,7 @@ CAPABILITY = "ga4gh.attestation.verifier"
 
 class ConfidoIntegration(unittest.TestCase):
     def test_service_info_observer_stores_evidence_and_replaces_missing_status(self):
-        envelope = json.loads(Path(__file__).with_name("synthetic.json").read_bytes())
-        evidence = json.loads(base64.b64decode(envelope["inputs"]["report"]))
+        evidence = {"sdk_marker": [1, 2]}
         document = {"id":"peer-id", "name":"service", "version":"1",
                     "type":{"group":"g","artifact":"tes","version":"1"},
                     "organization":{"name":"o","url":"https://o.example"}, "attestation":evidence}
@@ -46,14 +44,14 @@ class ConfidoIntegration(unittest.TestCase):
                     manager.enable("confido")
                     capability = "ga4gh.service-info.observer"
                     resolved = manager.resolve("confido", capabilities={capability:[1]})
-                    observer = manager.create_instance(resolved, Path(__file__).with_name("observer-configuration.json").read_bytes())
+                    observer = manager.create_instance(resolved, b"{}")
                     endpoint = f"http://127.0.0.1:{server.server_port}"
                     reader = ServiceInfo(Configuration(endpoint)).with_observers([observer])
                     reader.get_service_info()
                     record, = reader.extension_records()
                     self.assertEqual(record["endpoint"], endpoint + "/service-info")
                     self.assertIsNone(record["error"])
-                    self.assertEqual(json.loads(record["result"])["status"], "verified")
+                    self.assertEqual(json.loads(record["result"])["status"], "not_appraised")
                     self.assertEqual(json.loads(record["artifacts"][0]["content"]), evidence)
                     path = Path(record["artifacts"][0]["temporary_path"])
                     self.assertEqual(path.read_text(), record["artifacts"][0]["content"])
@@ -104,8 +102,8 @@ class ConfidoIntegration(unittest.TestCase):
                         base64.b64decode(case["input"]), max_output_bytes=1 << 20))
                     self.assertEqual(result, case["result"])
 
-                with ThreadPoolExecutor(max_workers=3) as pool:
-                    list(pool.map(check, cases))
+                for case in cases:
+                    check(case)
                 with self.assertRaises(ExtensionError) as error:
                     instance.invoke(CAPABILITY, "appraise", b"PRIVATE_BAD_INPUT")
                 self.assertEqual(error.exception.status, 1)
