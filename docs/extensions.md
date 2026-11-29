@@ -284,6 +284,12 @@ plugin-owned output buffers. The host copies results and calls the plugin's
 No Rust collections or dependency-specific values cross the native boundary.
 Adapters define operation payloads; the manager treats them as opaque bytes.
 
+Rust providers can use the optional [native provider helpers](../extension-runtime/README.md)
+for instance allocation, borrowed-argument validation, success/error buffers and
+panic containment. Implement `Provider` and export its table with `export_provider!`.
+These helpers leave payloads, capability dispatch, limits and status meanings with
+the provider. The C ABI/header and the declaration-only crate remain unchanged.
+
 The former Rust `init(Value)`/method ABI, manifest format, and registry format are
 incompatible. Rebuild plugins against the C header, create a v1 manifest with a
 fresh digest, and install into a new registry and artifact directory. Keep the

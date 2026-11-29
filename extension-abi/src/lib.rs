@@ -20,7 +20,7 @@ pub struct Bytes {
 }
 impl Bytes {
     /// Borrows a slice until the foreign call returns.
-    pub fn new(bytes: &[u8]) -> Self {
+    pub const fn new(bytes: &[u8]) -> Self {
         Self {
             data: bytes.as_ptr(),
             len: bytes.len(),

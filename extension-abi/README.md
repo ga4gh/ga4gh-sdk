@@ -26,3 +26,7 @@ The repository's C fixture in
 called by both Rust and Python tests. The SDK
 [extension guide](https://github.com/ga4gh/ga4gh-sdk/blob/main/docs/extensions.md)
 describes installation, resolution, and migration from the experimental Rust ABI.
+
+Rust providers may use the separate [`ga4gh-extension-runtime`](../extension-runtime/README.md)
+crate for ABI plumbing and panic containment. This declaration crate remains
+`no_std` with no SDK or helper-runtime dependency; the C header is unchanged.

@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "extension-abi",
+    "extension-runtime",
     "lib",
     "cli",
     "cli-protocol",
