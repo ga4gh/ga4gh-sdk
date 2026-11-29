@@ -286,13 +286,12 @@ async fn endpoint_cache_evicts_files_and_failed_fetches_do_not_consume_its_capac
         .mock("GET", mockito::Matcher::Regex("^/failed/[0-9]+$".into()))
         .with_status(503)
         .with_body("{}")
-        .expect(32)
+        .expect(64)
         .create_async()
         .await;
     for n in 0..32 {
         assert!(client.get_at(&format!("failed/{n}")).await.is_err());
     }
-    failed.assert_async().await;
     assert_eq!(client.extension_records().len(), 1);
     assert!(path.exists());
     let others = server
@@ -305,7 +304,138 @@ async fn endpoint_cache_evicts_files_and_failed_fetches_do_not_consume_its_capac
         client.get_at(&format!("other/{n}")).await.unwrap();
     }
     others.assert_async().await;
+    let retained = client.extension_records();
+    for n in 0..32 {
+        assert!(client.get_at(&format!("failed/{n}")).await.is_err());
+    }
+    let after_failure = client.extension_records();
+    assert!(retained
+        .iter()
+        .zip(&after_failure)
+        .all(|(a, b)| Arc::ptr_eq(a, b)));
+    failed.assert_async().await;
     assert_eq!(client.extension_records().len(), 16);
     assert!(!path.exists());
     response.assert_async().await;
+}
+
+#[tokio::test]
+async fn fragments_share_one_observation_and_keep_relative_transport_paths() {
+    let mut server = mockito::Server::new_async().await;
+    let first = server
+        .mock("GET", "/service-info")
+        .with_body(body(Some(&report())))
+        .create_async()
+        .await;
+    let (_dir, _manager, client) = reader(&server.url(), None).await;
+    client.get_at("service-info#first").await.unwrap();
+    let old_path = client.extension_records()[0].artifacts[0].path().to_owned();
+    first.remove_async().await;
+    let second = server
+        .mock("GET", "/service-info")
+        .with_body(body(None))
+        .create_async()
+        .await;
+    client.get_at("service-info#second").await.unwrap();
+    let records = client.extension_records();
+    assert_eq!(records.len(), 1);
+    assert_eq!(
+        records[0].endpoint,
+        format!("{}/service-info", server.url())
+    );
+    assert_eq!(
+        records[0].result.as_ref().unwrap()["status"],
+        "missing_evidence"
+    );
+    assert!(!old_path.exists());
+    second.assert_async().await;
+}
+
+#[tokio::test]
+async fn aggregate_reply_budget_evicts_old_artifacts_before_endpoint_limit() {
+    let mut server = mockito::Server::new_async().await;
+    let evidence =
+        serde_json::to_string(&json!({"value":"\\".repeat((8 << 20) / 2 - 1024)})).unwrap();
+    let raw = body(Some(&evidence));
+    let response = server
+        .mock("GET", mockito::Matcher::Regex("^/large/[0-9]+$".into()))
+        .with_body(raw)
+        .expect(5)
+        .create_async()
+        .await;
+    let (_dir, _manager, client) = reader(&server.url(), None).await;
+    let mut paths = Vec::new();
+    for n in 0..5 {
+        client.get_at(&format!("large/{n}")).await.unwrap();
+        let records = client.extension_records();
+        assert!(records.iter().all(|r| r.error.is_none()));
+        paths.push(records.last().unwrap().artifacts[0].path().to_owned());
+    }
+    assert!(client.extension_records().len() < 5);
+    assert!(!paths[0].exists());
+    assert!(paths.last().unwrap().exists());
+    response.assert_async().await;
+}
+
+#[tokio::test]
+async fn cancelled_fetches_preserve_full_cache_and_release_pending_capacity() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    let (entered, mut waiting) = tokio::sync::mpsc::unbounded_channel();
+    let server = std::thread::spawn(move || {
+        for n in 0..49 {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(std::time::Duration::from_secs(10)))
+                .unwrap();
+            let mut request = Vec::new();
+            while !request.ends_with(b"\r\n\r\n") {
+                let mut byte = [0];
+                assert_eq!(stream.read(&mut byte).unwrap(), 1);
+                request.push(byte[0]);
+            }
+            if (16..48).contains(&n) {
+                entered.send(()).unwrap();
+                // Cancellation must drop the unfinished HTTP response/connection.
+                let mut rest = Vec::new();
+                stream.read_to_end(&mut rest).unwrap();
+            } else {
+                let response = body(Some(&report()));
+                write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    response.len(),
+                    response
+                )
+                .unwrap();
+            }
+        }
+    });
+    let (_dir, _manager, client) = reader(&endpoint, None).await;
+    for n in 0..16 {
+        client.get_at(&format!("cached/{n}")).await.unwrap();
+    }
+    let records = client.extension_records();
+    let paths: Vec<_> = records
+        .iter()
+        .map(|r| r.artifacts[0].path().to_owned())
+        .collect();
+    for n in 0..32 {
+        let reader = client.clone();
+        let task = tokio::spawn(async move { reader.get_at(&format!("cancelled/{n}")).await });
+        waiting.recv().await.unwrap();
+        task.abort();
+        assert!(task.await.unwrap_err().is_cancelled());
+    }
+    let after = client.extension_records();
+    assert_eq!(after.len(), 16);
+    assert!(records.iter().zip(&after).all(|(a, b)| Arc::ptr_eq(a, b)));
+    assert!(paths.iter().all(|p| p.exists()));
+    drop(after);
+    drop(records);
+    client.get_at("after-cancellation").await.unwrap();
+    assert_eq!(client.extension_records().len(), 16);
+    server.join().unwrap();
 }

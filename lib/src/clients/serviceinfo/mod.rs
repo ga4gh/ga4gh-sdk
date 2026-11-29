@@ -40,6 +40,8 @@ impl ServiceInfo {
     /// Other capabilities are ignored; incompatible observer revisions fail.
     /// Calls are advisory: failures are stored in [`Self::extension_records`],
     /// and do not authorise or block subsequent service traffic.
+    /// At most 16 distinct endpoints can be observed concurrently; another distinct
+    /// endpoint fails with an I/O `WouldBlock` error before fetching.
     pub fn with_observers(
         mut self,
         instances: Vec<crate::utils::extension::ExtensionInstance>,
@@ -52,8 +54,8 @@ impl ServiceInfo {
     /// Missing evidence and observer failures replace previous appraisals. Clones
     /// share records; older overlapping requests cannot overwrite newer ones.
     /// An HTTP failure retains the previous records with their original timestamps.
-    /// At most 16 recently started endpoints are retained. Caller-held records
-    /// keep their artifacts alive independently of cache eviction.
+    /// At most 16 completed endpoints and 64 MiB of encoded replies are retained.
+    /// Caller-held records keep their artifacts alive independently of cache eviction.
     pub fn extension_records(&self) -> Vec<std::sync::Arc<ExtensionRecord>> {
         self.observers
             .as_ref()
@@ -62,27 +64,18 @@ impl ServiceInfo {
 
     async fn read(&self, endpoint: &str) -> crate::Result<String> {
         let observation = if let Some(observers) = &self.observers {
-            let endpoint = self.transport.endpoint(endpoint)?.to_string();
-            Some((observers.clone(), observers.begin(&endpoint), endpoint))
+            let mut observation_endpoint = self.transport.endpoint(endpoint)?;
+            observation_endpoint.set_fragment(None);
+            Some(observers.begin(observation_endpoint.to_string())?)
         } else {
             None
         };
-        let body = match fetch_raw(&self.transport, endpoint).await {
-            Ok(body) => body,
-            Err(error) => {
-                if let Some((observers, sequence, endpoint)) = &observation {
-                    observers.fetch_failed(*sequence, endpoint);
-                }
-                return Err(error);
-            }
-        };
-        if let Some((observers, sequence, endpoint)) = observation {
+        let body = fetch_raw(&self.transport, endpoint).await?;
+        if let Some(observation) = observation {
             let response = body.clone();
-            tokio::task::spawn_blocking(move || {
-                observers.observe(sequence, endpoint, response.as_bytes())
-            })
-            .await
-            .map_err(crate::Error::other)?;
+            tokio::task::spawn_blocking(move || observation.observe(response.as_bytes()))
+                .await
+                .map_err(crate::Error::other)?;
         }
         Ok(body)
     }

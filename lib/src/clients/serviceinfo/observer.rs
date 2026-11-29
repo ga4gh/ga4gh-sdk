@@ -21,6 +21,7 @@ pub const OBSERVER_CAPABILITY: &str = "ga4gh.service-info.observer";
 // opaque appraisal output. Keep that transport overhead bounded separately.
 const MAX_REPLY: usize = 64 << 20;
 const MAX_ENDPOINTS: usize = 16;
+const MAX_RETAINED_BYTES: usize = 64 << 20;
 
 /// An opaque UTF-8 artifact retained in memory and in a private temporary file.
 pub struct ExtensionArtifact {
@@ -88,9 +89,15 @@ struct Artifact {
 fn observe(
     instance: &ExtensionInstance,
     response: &[u8],
-) -> crate::Result<(Value, Vec<ExtensionArtifact>)> {
+    budget: usize,
+) -> crate::Result<(Value, Vec<ExtensionArtifact>, usize)> {
     let output = instance
-        .invoke_bounded(OBSERVER_CAPABILITY, "on_response", response, MAX_REPLY)
+        .invoke_bounded(
+            OBSERVER_CAPABILITY,
+            "on_response",
+            response,
+            MAX_REPLY.min(budget),
+        )
         .map_err(crate::Error::other)?;
     let reply: Reply = serde_json::from_slice(&output).map_err(|_| {
         std::io::Error::new(
@@ -118,18 +125,28 @@ fn observe(
             file,
         });
     }
-    Ok((reply.result, artifacts))
+    Ok((reply.result, artifacts, output.len()))
 }
 
 pub(super) struct Observers {
     instances: Vec<ExtensionInstance>,
     next: AtomicU64,
-    records: Mutex<BTreeMap<String, EndpointRecords>>,
+    state: Mutex<State>,
 }
 #[derive(Default)]
+struct State {
+    records: BTreeMap<String, EndpointRecords>,
+    active: BTreeMap<String, Pending>,
+}
+#[derive(Default)]
+struct Pending {
+    latest_started: u64,
+    in_flight: usize,
+}
 struct EndpointRecords {
     latest_started: u64,
     records: Vec<Arc<ExtensionRecord>>,
+    retained_bytes: usize,
 }
 impl Observers {
     pub(super) fn new(instances: Vec<ExtensionInstance>) -> crate::Result<Self> {
@@ -152,57 +169,61 @@ impl Observers {
                 .filter(|i| i.capabilities().contains_key(OBSERVER_CAPABILITY))
                 .collect(),
             next: AtomicU64::new(1),
-            records: Mutex::new(BTreeMap::new()),
+            state: Mutex::new(State::default()),
         })
     }
-    pub(super) fn begin(&self, endpoint: &str) -> u64 {
+    pub(super) fn begin(self: &Arc<Self>, endpoint: String) -> crate::Result<Observation> {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if !state.active.contains_key(&endpoint) && state.active.len() >= MAX_ENDPOINTS {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::WouldBlock,
+                "Too many distinct Service Info observations in flight",
+            )
+            .into());
+        }
         let sequence = self.next.fetch_add(1, Ordering::Relaxed);
-        let mut records = self.records.lock().unwrap_or_else(|e| e.into_inner());
-        if !records.contains_key(endpoint) && records.len() >= MAX_ENDPOINTS {
-            let oldest = records
-                .iter()
-                .min_by_key(|(_, entry)| entry.latest_started)
-                .map(|(endpoint, _)| endpoint.clone());
-            if let Some(oldest) = oldest {
-                records.remove(&oldest);
-            }
-        }
-        let entry = records.entry(endpoint.to_owned()).or_default();
-        // Advance before fetching: an HTTP failure retains records, but must
-        // still prevent an older in-flight response from publishing afterwards.
-        entry.latest_started = entry.latest_started.max(sequence);
-        sequence
-    }
-    pub(super) fn fetch_failed(&self, sequence: u64, endpoint: &str) {
-        let mut records = self.records.lock().unwrap_or_else(|e| e.into_inner());
-        if records
-            .get(endpoint)
-            .is_some_and(|entry| entry.latest_started == sequence && entry.records.is_empty())
-        {
-            records.remove(endpoint);
-        }
+        let pending = state.active.entry(endpoint.clone()).or_default();
+        pending.latest_started = sequence;
+        pending.in_flight += 1;
+        Ok(Observation {
+            observers: self.clone(),
+            endpoint,
+            sequence,
+        })
     }
     pub(super) fn records(&self) -> Vec<Arc<ExtensionRecord>> {
-        self.records
+        self.state
             .lock()
             .unwrap_or_else(|e| e.into_inner())
+            .records
             .values()
             .flat_map(|entry| entry.records.iter().cloned())
             .collect()
     }
-    pub(super) fn observe(&self, sequence: u64, endpoint: String, response: &[u8]) {
+    fn observe(&self, sequence: u64, endpoint: String, response: &[u8]) {
         let digest: String = Sha256::digest(response)
             .iter()
             .map(|byte| format!("{byte:02x}"))
             .collect();
+        let mut retained_bytes = 0;
         let records = self
             .instances
             .iter()
             .map(|instance| {
-                let (result, artifacts, error) = match observe(instance, response) {
-                    Ok((result, artifacts)) => (Some(result), artifacts, None),
-                    Err(error) => (None, vec![], Some(Arc::new(error))),
-                };
+                let (result, artifacts, error) =
+                    match observe(instance, response, MAX_RETAINED_BYTES - retained_bytes) {
+                        Ok((result, artifacts, bytes)) => {
+                            retained_bytes += bytes;
+                            (Some(result), artifacts, None)
+                        }
+                        Err(error) => {
+                            // Native error payloads also retain provider-owned data.
+                            retained_bytes += error
+                                .downcast_ref::<crate::utils::extension::ExtensionError>()
+                                .map_or(0, |e| e.private_payload().len());
+                            (None, vec![], Some(Arc::new(error)))
+                        }
+                    };
                 Arc::new(ExtensionRecord {
                     provider: instance.descriptor().name.clone(),
                     endpoint: endpoint.clone(),
@@ -214,13 +235,106 @@ impl Observers {
                 })
             })
             .collect();
-        let mut latest = self.records.lock().unwrap_or_else(|e| e.into_inner());
-        // Start order wins: an older request completing late cannot overwrite a
-        // newer result (including missing evidence or a technical failure).
-        if let Some(entry) = latest.get_mut(&endpoint) {
-            if sequence == entry.latest_started {
-                entry.records = records;
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        // Keep the newest start marker until ALL overlapping requests finish,
+        // including a newer failed/cancelled fetch, so older work cannot publish.
+        if state
+            .active
+            .get(&endpoint)
+            .is_some_and(|p| p.latest_started == sequence)
+        {
+            state.records.insert(
+                endpoint,
+                EndpointRecords {
+                    latest_started: sequence,
+                    records,
+                    retained_bytes,
+                },
+            );
+            while state.records.len() > MAX_ENDPOINTS
+                || state
+                    .records
+                    .values()
+                    .map(|e| e.retained_bytes)
+                    .sum::<usize>()
+                    > MAX_RETAINED_BYTES
+            {
+                let oldest = state
+                    .records
+                    .iter()
+                    .min_by_key(|(_, entry)| entry.latest_started)
+                    .map(|(endpoint, _)| endpoint.clone());
+                if let Some(oldest) = oldest {
+                    state.records.remove(&oldest);
+                }
             }
         }
+    }
+}
+
+// Owns in-flight bookkeeping across HTTP cancellation and blocking native work.
+// Moving it into spawn_blocking keeps its marker alive even if the waiter drops.
+pub(super) struct Observation {
+    observers: Arc<Observers>,
+    endpoint: String,
+    sequence: u64,
+}
+impl Observation {
+    pub(super) fn observe(self, response: &[u8]) {
+        self.observers
+            .observe(self.sequence, self.endpoint.clone(), response);
+    }
+}
+impl Drop for Observation {
+    fn drop(&mut self) {
+        let mut state = self
+            .observers
+            .state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if let Some(pending) = state.active.get_mut(&self.endpoint) {
+            pending.in_flight -= 1;
+            if pending.in_flight == 0 {
+                state.active.remove(&self.endpoint);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cancelled_newer_fetch_still_prevents_older_publication() {
+        let observers = Arc::new(Observers::new(vec![]).unwrap());
+        observers
+            .begin("endpoint".into())
+            .unwrap()
+            .observe(b"baseline");
+        let original_sequence = observers.state.lock().unwrap().records["endpoint"].latest_started;
+        let older = observers.begin("endpoint".into()).unwrap();
+        let newer = observers.begin("endpoint".into()).unwrap();
+        drop(newer);
+        older.observe(b"stale");
+        let state = observers.state.lock().unwrap();
+        assert_eq!(state.records["endpoint"].latest_started, original_sequence);
+        assert!(state.active.is_empty());
+    }
+
+    #[test]
+    fn distinct_pending_endpoints_are_bounded_and_drop_releases_capacity() {
+        let observers = Arc::new(Observers::new(vec![]).unwrap());
+        let mut pending: Vec<_> = (0..MAX_ENDPOINTS)
+            .map(|n| observers.begin(n.to_string()).unwrap())
+            .collect();
+        assert!(observers.begin("overflow".into()).is_err());
+        let overlapping = observers.begin("0".into()).unwrap();
+        pending.pop();
+        let admitted = observers.begin("overflow".into()).unwrap();
+        drop(pending);
+        drop(overlapping);
+        drop(admitted);
+        assert!(observers.state.lock().unwrap().active.is_empty());
     }
 }

@@ -166,9 +166,18 @@ previous records and their original timestamps, while still preventing an older
 in-flight request from publishing afterwards. Records are advisory observations,
 not cached permission to send traffic. Observers are opt-in on the `ServiceInfo`
 reader; TES/WES discovery and the CLI do not implicitly load extensions.
-The cache keeps at most 16 recently started endpoints, evicting older records and
-their files unless the caller still owns those records. Failed first fetches do
-not leave empty endpoint entries behind. The discovery timeout covers HTTP I/O;
+The cache keeps at most 16 completed endpoints and 64 MiB of encoded observer
+replies (including retained native error payloads) in total, evicting older records
+only when a new observation is committed.
+A provider exceeding the remaining per-endpoint budget produces an observer
+failure instead of retained output. This encoded-size budget does not bound
+allocator overhead, transient native/parsing work, or records retained by callers.
+Evicted files are removed unless a caller still owns the record. Failed or cancelled
+HTTP fetches do not evict records or leave empty entries. At most 16 distinct
+endpoints may have observations in flight; additional distinct requests fail with
+`WouldBlock` before HTTP I/O. Overlapping requests to the same endpoint share one
+pending marker, retained until all finish to prevent stale publication.
+The discovery timeout covers HTTP I/O;
 trusted in-process native observers are synchronous and awaited afterwards.
 This interface does not claim to time out or terminate native execution.
 

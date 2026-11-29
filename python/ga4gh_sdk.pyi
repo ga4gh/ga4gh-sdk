@@ -228,7 +228,7 @@ class ServiceInfo:
         Results and artifact content may contain sensitive evidence. Temporary
         paths remain valid while the reader retains the corresponding records.
         An HTTP failure retains previous records with their original timestamps.
-        The cache retains at most 16 recently started endpoints.
+        The cache retains at most 16 completed endpoints and 64 MiB of encoded replies.
 
         Returns:
             Records with provider, endpoint, response digest, observation time,
