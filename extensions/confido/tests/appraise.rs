@@ -73,7 +73,7 @@ async fn one_registered_method_calls_confido_from_the_existing_sdk_api() {
     );
     assert_eq!(
         metadata["configuration_schema_versions"],
-        json!(support.configuration_schema_versions)
+        json!(support.configuration_schema_versions())
     );
     let advertised = metadata["profiles"].as_array().unwrap();
     assert_eq!(advertised.len(), support.profiles.len());

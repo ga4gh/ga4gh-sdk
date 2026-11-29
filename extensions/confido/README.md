@@ -2,8 +2,8 @@
 
 `confido` exposes `appraise` in `ga4gh.attestation.verifier` revision 1 and
 `on_response` in `ga4gh.service-info.observer` revision 1. It calls the actual
-[Confido Verifier](https://github.com/jandigitrust/confido/tree/014c33b8b8b22ccca8886b513e215ea847ebd520/verifier),
-with an exact development pin at `014c33b8b8b22ccca8886b513e215ea847ebd520`
+[Confido Verifier](https://github.com/jandigitrust/confido/tree/cfd2c14f407a81c7a78512caf3442300014ad83b/verifier),
+with an exact development pin at `cfd2c14f407a81c7a78512caf3442300014ad83b`
 from [JAN PR #16](https://github.com/jandigitrust/confido/pull/16), based on the
 invocation API already merged into JAN and GENXT at `1eea69be`. Ownership is
 tracked in [JAN #14](https://github.com/jandigitrust/confido/issues/14).
@@ -63,7 +63,7 @@ rebuild and reinstall explicitly.
 ## Method contract
 
 Pass the exact bytes of upstream's
-[verification-input-v2 envelope](https://github.com/jandigitrust/confido/blob/014c33b8b8b22ccca8886b513e215ea847ebd520/schemas/verification-input-v2.json).
+[verification-input-v2 envelope](https://github.com/jandigitrust/confido/blob/cfd2c14f407a81c7a78512caf3442300014ad83b/schemas/verification-input-v2.json).
 It has `schema_version: 2`, base64-encoded report, AMD chain, VCEK, reference and
 policy bytes, plus the caller's expected nonce and evaluation time. The evidence
 profile is `azure-snp-vtpm-ima/1`, wire version 1. The caller selects policy, trust
@@ -150,7 +150,7 @@ Configure the observer with two independently selected local inputs:
 ```
 
 `appraisal.verifier` is Confido's
-[`verifier-configuration-v1`](https://github.com/jandigitrust/confido/blob/014c33b8b8b22ccca8886b513e215ea847ebd520/schemas/verifier-configuration-v1.json):
+[`verifier-configuration-v1`](https://github.com/jandigitrust/confido/blob/cfd2c14f407a81c7a78512caf3442300014ad83b/schemas/verifier-configuration-v1.json):
 policy and material without a report or expected context. `appraisal.context`
 uses Confido's explicit nonce/time wire decoder. The adapter owns only this outer
 composition; Confido decodes and validates the two inputs at instance creation.
@@ -272,9 +272,9 @@ Fixture provenance at the pinned backend revision:
   `sdk-prepared-configuration.json` and `sdk-expected-context.json` into the
   adapter's outer `appraisal.verifier`/`appraisal.context` settings.
 
-Confido's [request regressions](https://github.com/jandigitrust/confido/blob/014c33b8b8b22ccca8886b513e215ea847ebd520/verifier/src/request/tests.rs),
-[appraisal tests](https://github.com/jandigitrust/confido/blob/014c33b8b8b22ccca8886b513e215ea847ebd520/verifier/src/verify/tests.rs)
-and [prepared API tests](https://github.com/jandigitrust/confido/blob/014c33b8b8b22ccca8886b513e215ea847ebd520/verifier/src/prepared/tests.rs)
+Confido's [request regressions](https://github.com/jandigitrust/confido/blob/cfd2c14f407a81c7a78512caf3442300014ad83b/verifier/src/request/tests.rs),
+[appraisal tests](https://github.com/jandigitrust/confido/blob/cfd2c14f407a81c7a78512caf3442300014ad83b/verifier/src/verify/tests.rs)
+and [prepared API tests](https://github.com/jandigitrust/confido/blob/cfd2c14f407a81c7a78512caf3442300014ad83b/verifier/src/prepared/tests.rs)
 own the domain-validation matrix. These fixtures use synthetic ARK/ASK/VCEK and
 AK keys, an SNP report, a signed quote and an enrolled IMA reference; private keys
 are not included. They are not captured hardware reports or real AMD trust

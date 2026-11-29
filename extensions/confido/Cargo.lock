@@ -245,7 +245,7 @@ dependencies = [
 [[package]]
 name = "confido"
 version = "0.2.1-alpha.1"
-source = "git+https://github.com/jandigitrust/confido?rev=014c33b8b8b22ccca8886b513e215ea847ebd520#014c33b8b8b22ccca8886b513e215ea847ebd520"
+source = "git+https://github.com/jandigitrust/confido?rev=cfd2c14f407a81c7a78512caf3442300014ad83b#cfd2c14f407a81c7a78512caf3442300014ad83b"
 dependencies = [
  "base64 0.13.1",
  "evidence-core",
