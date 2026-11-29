@@ -1,7 +1,7 @@
 //! Opt-in observers of raw Service Info responses; no evidence models live here.
 use crate::utils::extension::ExtensionInstance;
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::value::RawValue;
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
@@ -56,8 +56,9 @@ pub struct ExtensionRecord {
     pub response_sha256: String,
     /// Local time at which the observer completed.
     pub observed_at: SystemTime,
-    /// Opaque result; interpreting its trust semantics belongs to the adapter/application.
-    pub result: Option<Value>,
+    /// Original opaque JSON value, preserving number tokens and inner formatting.
+    /// Parsing and interpreting its trust semantics belongs to the adapter/application.
+    pub result: Option<Box<RawValue>>,
     /// Input or appraisal artifacts, including their temporary-file ownership.
     pub artifacts: Vec<ExtensionArtifact>,
     /// Structured invocation, protocol or storage failure; supersedes any older result.
@@ -76,7 +77,7 @@ impl fmt::Debug for ExtensionRecord {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Reply {
-    result: Value,
+    result: Box<RawValue>,
     #[serde(default)]
     artifacts: Vec<Artifact>,
 }
@@ -92,7 +93,7 @@ fn observe(
     instance: &ExtensionInstance,
     response: &[u8],
     budget: usize,
-) -> crate::Result<(Value, Vec<ExtensionArtifact>, usize)> {
+) -> crate::Result<(Box<RawValue>, Vec<ExtensionArtifact>, usize)> {
     let output = instance
         .invoke_bounded(
             OBSERVER_CAPABILITY,

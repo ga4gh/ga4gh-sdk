@@ -226,6 +226,8 @@ class ServiceInfo:
         """Returns the latest opaque observer results and artifact metadata.
 
         Results, endpoint URLs and artifact content may contain sensitive data.
+        Each result is original JSON text; decode it explicitly when needed.
+        Artifact paths use lossless Python filesystem decoding.
         The returned snapshot owns content, but does not pin temporary files.
         Paths remain valid only while the reader retains the records; a concurrent
         replacement or eviction can invalidate them. Use content for a stable copy.

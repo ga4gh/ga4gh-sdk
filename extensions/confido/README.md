@@ -2,8 +2,8 @@
 
 `confido` exposes `appraise` in `ga4gh.attestation.verifier` revision 1 and
 `on_response` in `ga4gh.service-info.observer` revision 1. It calls the actual
-[Confido Verifier](https://github.com/jandigitrust/confido/tree/cfd2c14f407a81c7a78512caf3442300014ad83b/verifier),
-with an exact development pin at `cfd2c14f407a81c7a78512caf3442300014ad83b`
+[Confido Verifier](https://github.com/jandigitrust/confido/tree/bd237a2ac0c1dcbed548e9d60820a93acc6399df/verifier),
+with an exact development pin at `bd237a2ac0c1dcbed548e9d60820a93acc6399df`
 from [JAN PR #16](https://github.com/jandigitrust/confido/pull/16), based on the
 invocation API already merged into JAN and GENXT at `1eea69be`. Ownership is
 tracked in [JAN #14](https://github.com/jandigitrust/confido/issues/14).
@@ -63,7 +63,7 @@ rebuild and reinstall explicitly.
 ## Method contract
 
 Pass the exact bytes of upstream's
-[verification-input-v2 envelope](https://github.com/jandigitrust/confido/blob/cfd2c14f407a81c7a78512caf3442300014ad83b/schemas/verification-input-v2.json).
+[verification-input-v2 envelope](https://github.com/jandigitrust/confido/blob/bd237a2ac0c1dcbed548e9d60820a93acc6399df/schemas/verification-input-v2.json).
 It has `schema_version: 2`, base64-encoded report, AMD chain, VCEK, reference and
 policy bytes, plus the caller's expected nonce and evaluation time. The evidence
 profile is `azure-snp-vtpm-ima/1`, wire version 1. The caller selects policy, trust
@@ -132,7 +132,8 @@ extracts the top-level `attestation` additional property; its value is the exist
 Evidentia `AttestationResponse` JSON, including TEE report, vTPM quote and
 certificate. This is our extension field, not a field defined by GA4GH. The
 Verifier core receives only the extracted evidence. The SDK knows neither this
-field name nor a TEE/vTPM model. Exact JSON bytes inside `attestation` are preserved.
+field name nor a TEE/vTPM model. Exact JSON bytes inside `attestation` are preserved; duplicate top-level
+`attestation` fields are rejected as ambiguous.
 
 Configure the observer with two independently selected local inputs:
 
@@ -150,7 +151,7 @@ Configure the observer with two independently selected local inputs:
 ```
 
 `appraisal.verifier` is Confido's
-[`verifier-configuration-v1`](https://github.com/jandigitrust/confido/blob/cfd2c14f407a81c7a78512caf3442300014ad83b/schemas/verifier-configuration-v1.json):
+[`verifier-configuration-v1`](https://github.com/jandigitrust/confido/blob/bd237a2ac0c1dcbed548e9d60820a93acc6399df/schemas/verifier-configuration-v1.json):
 policy and material without a report or expected context. `appraisal.context`
 uses Confido's explicit nonce/time wire decoder. The adapter owns only this outer
 composition; Confido decodes and validates the two inputs at instance creation.
@@ -190,12 +191,19 @@ observer = manager.create_instance(resolved, configuration)
 reader = ServiceInfo(Configuration("https://service.example/tes/v1/")).with_observers([observer])
 reader.get_service_info()
 record, = reader.extension_records()
-status = record["result"]["status"] if record["result"] else record["error"]
+result = json.loads(record["result"]) if record["result"] is not None else None
+status = result["status"] if result is not None else record["error"]
 ```
 
 `extension_records()` retains opaque results and UTF-8 artifacts in memory,
 associated with the actual requested endpoint, exact response digest and local
-observation time. Evidence also lives in private temporary files; artifact labels
+observation time. Rust's `record.result` holds an owned `RawValue`; Python's
+`record["result"]` holds the original JSON text. Parsing is explicit, so large
+integer, decimal and exponent tokens survive the generic host and binding.
+The current unmerged observer API therefore uses JSON text in Python where the
+earlier draft returned an already parsed value. Artifact paths remain strings,
+using Python filesystem decoding to preserve non-UTF-8 Unix path bytes.
+Evidence also lives in private temporary files; artifact labels
 never become paths. Rust records retain those files until their last owner is
 dropped. Python paths live until the reader replaces or releases the record.
 Returned endpoint URLs may include sensitive query/userinfo data, alongside
@@ -272,9 +280,9 @@ Fixture provenance at the pinned backend revision:
   `sdk-prepared-configuration.json` and `sdk-expected-context.json` into the
   adapter's outer `appraisal.verifier`/`appraisal.context` settings.
 
-Confido's [request regressions](https://github.com/jandigitrust/confido/blob/cfd2c14f407a81c7a78512caf3442300014ad83b/verifier/src/request/tests.rs),
-[appraisal tests](https://github.com/jandigitrust/confido/blob/cfd2c14f407a81c7a78512caf3442300014ad83b/verifier/src/verify/tests.rs)
-and [prepared API tests](https://github.com/jandigitrust/confido/blob/cfd2c14f407a81c7a78512caf3442300014ad83b/verifier/src/prepared/tests.rs)
+Confido's [request regressions](https://github.com/jandigitrust/confido/blob/bd237a2ac0c1dcbed548e9d60820a93acc6399df/verifier/src/request/tests.rs),
+[appraisal tests](https://github.com/jandigitrust/confido/blob/bd237a2ac0c1dcbed548e9d60820a93acc6399df/verifier/src/verify/tests.rs)
+and [prepared API tests](https://github.com/jandigitrust/confido/blob/bd237a2ac0c1dcbed548e9d60820a93acc6399df/verifier/src/prepared/tests.rs)
 own the domain-validation matrix. These fixtures use synthetic ARK/ASK/VCEK and
 AK keys, an SNP report, a signed quote and an enrolled IMA reference; private keys
 are not included. They are not captured hardware reports or real AMD trust
@@ -285,16 +293,15 @@ steps below record execution for [#72](https://github.com/ga4gh/ga4gh-sdk/issues
 ### Verifier execution evidence
 
 Recorded on 2026-11-29 for the exact selected backend commit
-[`cfd2c14f407a81c7a78512caf3442300014ad83b`](https://github.com/jandigitrust/confido/tree/cfd2c14f407a81c7a78512caf3442300014ad83b)
+[`bd237a2ac0c1dcbed548e9d60820a93acc6399df`](https://github.com/jandigitrust/confido/tree/bd237a2ac0c1dcbed548e9d60820a93acc6399df)
 in [JAN PR #16](https://github.com/jandigitrust/confido/pull/16),
-[CI run 46295187013](https://github.com/jandigitrust/confido/actions/runs/46295187013):
+[CI run 46296898872](https://github.com/jandigitrust/confido/actions/runs/46296898872):
 
 | Completed step | Result and coverage |
 | --- | --- |
-| [Core and CLI, step 5](https://github.com/jandigitrust/confido/actions/runs/46295187013/job/141447442909#step:5:1) | Passed: locked verifier and client test suites, CLI build and portable dependency guard. The verifier run includes the request, appraisal and prepared modules linked above, covering signature/measurement/reference/context rejection, unsupported profiles/versions, decoder/resource boundaries, typed technical failures and prepared/raw parity. |
-| [Installed Python package, step 6](https://github.com/jandigitrust/confido/actions/runs/46295187013/job/141447442909#step:6:1) | Passed: installed wheel, verifier API tests, Python client tests and repository helper tests. |
+| [Core and CLI, step 5](https://github.com/jandigitrust/confido/actions/runs/46296898872/job/141452822948#step:5:1) | Passed: locked verifier and client test suites, CLI build and portable dependency guard. The verifier run includes the request, appraisal and prepared modules linked above, covering signature/measurement/reference/context rejection, unsupported profiles/versions, decoder/resource boundaries, typed technical failures and prepared/raw parity. |
 
-This evidence refers to those completed steps at that commit, independently of
+This evidence refers to that completed step at that commit, independently of
 later steps in the same job. It establishes automated fixture/contract coverage;
 it does not establish production-TEE appraisal or live TLS session binding.
 

@@ -111,7 +111,7 @@ impl ServiceInfo {
     /// The discovery timeout bounds the network fetch; attached observers run
     /// afterwards on a blocking worker and are not cancelled by that timeout.
     pub async fn get_at(&self, endpoint: &str) -> crate::Result<models::Service> {
-        Ok(serde_json::from_str(&self.read(endpoint).await?)?)
+        parse(&self.read(endpoint).await.map_err(log_read_error)?)
     }
 
     /// Retrieves the response body of `service-info` as received, within the
@@ -134,19 +134,23 @@ pub(crate) async fn fetch_raw(transport: &Transport, endpoint: &str) -> crate::R
 
 /// Fetches and parses service info as [`fetch_raw`] does.
 pub(crate) async fn fetch(transport: &Transport, endpoint: &str) -> crate::Result<models::Service> {
-    match fetch_raw(transport, endpoint).await {
-        Ok(response_body) => match serde_json::from_str::<models::Service>(&response_body) {
-            Ok(service) => Ok(service),
-            Err(e) => {
-                log::error!("Failed to deserialize response. Error: {}", e);
-                Err(e.into())
-            }
-        },
-        Err(e) => {
-            log::error!("Error getting response: {}", e);
-            Err(e)
-        }
-    }
+    parse(
+        &fetch_raw(transport, endpoint)
+            .await
+            .map_err(log_read_error)?,
+    )
+}
+
+fn log_read_error(error: crate::Error) -> crate::Error {
+    log::error!("Error getting response: {}", error);
+    error
+}
+
+fn parse(response: &str) -> crate::Result<models::Service> {
+    serde_json::from_str(response).map_err(|error| {
+        log::error!("Failed to deserialize response. Error: {}", error);
+        error.into()
+    })
 }
 
 /// Checks that `service` names `artifact`; `api` names the API in the error,

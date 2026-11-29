@@ -1199,7 +1199,11 @@ async fn real_observer_callbacks_wait_for_the_shared_reply_budget() {
     assert_eq!(records.len(), 2);
     for record in records {
         assert!(record.error.is_none());
-        assert_eq!(record.result.as_ref().unwrap()["observed"], true);
+        assert_eq!(
+            serde_json::from_str::<Value>(record.result.as_ref().unwrap().get()).unwrap()
+                ["observed"],
+            true
+        );
         assert_eq!(record.artifacts[0].content(), "native reply");
         assert_eq!(
             fs::read_to_string(record.artifacts[0].path()).unwrap(),

@@ -2,7 +2,7 @@
 
 [workspace.dependencies]
 # Exact development pin from JAN PR #16 (Prepared Verifier), based on upstream 1eea69be.
-confido-core = { package = "confido", git = "https://github.com/jandigitrust/confido", rev = "cfd2c14f407a81c7a78512caf3442300014ad83b" }
+confido-core = { package = "confido", git = "https://github.com/jandigitrust/confido", rev = "bd237a2ac0c1dcbed548e9d60820a93acc6399df" }
 
 [package]
 name = "ga4gh-confido-extension"

@@ -427,7 +427,7 @@ invocation/configuration failures. Adapter tests cover delegation, metadata,
 local-input routing, exact embedded evidence and observer states. Confido owns
 the exhaustive cryptographic, policy and decoder matrix.
 
-Generic cache, cancellation, budget and temporary-file lifecycle regressions run
+Generic cache, cancellation, budget, raw JSON number and temporary-file regressions run
 in the default workspace suite (`lib/tests/serviceinfo_observers.rs`) using the
 shared opaque C provider, independently of Confido. Python also exercises the
 real adapter's discovery hook. See the

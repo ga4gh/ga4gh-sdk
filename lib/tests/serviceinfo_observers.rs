@@ -338,3 +338,21 @@ async fn endpoint_queries_are_explicit_record_data_and_excluded_from_debug() {
     assert!(!format!("{record:?}").contains("PRIVATE_QUERY"));
     response.assert_async().await;
 }
+
+#[tokio::test]
+async fn opaque_results_preserve_large_integer_and_decimal_tokens() {
+    let mut server = mockito::Server::new_async().await;
+    let raw = r#"{ "large":18446744073709551616012345, "decimal":1.2300, "small":1e-400 }"#;
+    let response = server
+        .mock("GET", "/service-info")
+        .with_body(raw)
+        .create_async()
+        .await;
+    let (_dir, _manager, client) = reader(&server.url()).await;
+    client.get_raw().await.unwrap();
+    let records = client.extension_records();
+    assert!(records[0].error.is_none());
+    assert_eq!(records[0].result.as_ref().unwrap().get(), raw);
+    assert_eq!(records[0].artifacts[0].content(), raw);
+    response.assert_async().await;
+}

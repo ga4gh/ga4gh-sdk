@@ -143,18 +143,23 @@ static int32_t invoke(
 #ifdef OBSERVER_ECHO_FIXTURE
     if (bytes_equal(capability, "ga4gh.service-info.observer") && revision == 1 &&
         bytes_equal(operation, "on_response")) {
-        static const char before[] = "{\"result\":{\"observed\":true},\"artifacts\":[{\"name\":\"raw\",\"media_type\":\"application/json\",\"content\":\"";
+        static const char before[] = "{\"result\":";
+        static const char middle[] = ",\"artifacts\":[{\"name\":\"raw\",\"media_type\":\"application/json\",\"content\":\"";
         static const char after[] = "\"}]}";
         static const char hex[] = "0123456789abcdef";
-        if (input.len > (SIZE_MAX - sizeof(before) - sizeof(after)) / 6) {
+        if (input.len > (SIZE_MAX - sizeof(before) - sizeof(middle) - sizeof(after)) / 7) {
             abort();
         }
-        unsigned char *buffer = malloc(sizeof(before) + 6 * input.len + sizeof(after));
+        unsigned char *buffer = malloc(sizeof(before) + sizeof(middle) + 7 * input.len + sizeof(after));
         if (!buffer) {
             abort();
         }
         size_t length = sizeof(before) - 1;
         memcpy(buffer, before, length);
+        memcpy(buffer + length, input.data, input.len);
+        length += input.len;
+        memcpy(buffer + length, middle, sizeof(middle) - 1);
+        length += sizeof(middle) - 1;
         for (size_t n = 0; n < input.len; n++) {
             unsigned char c = input.data[n];
             if (c == '"' || c == '\\') {

@@ -16,7 +16,7 @@ semver = { workspace = true, features = ["serde"] }
 tokio = { workspace = true, features = ["full"] }
 serde = { workspace = true, features = ["derive"] }
 serde_derive.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
 figment = { workspace = true, features = ["json", "env"] }
 tempfile.workspace = true
 uuid = { workspace = true, features = ["serde", "v4"] }

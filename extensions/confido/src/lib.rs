@@ -60,6 +60,9 @@ impl<'de> Deserialize<'de> for Evidence<'de> {
                 let mut evidence = None;
                 while let Some(key) = map.next_key::<String>()? {
                     if key == "attestation" {
+                        if evidence.is_some() {
+                            return Err(serde::de::Error::duplicate_field("attestation"));
+                        }
                         evidence = Some(map.next_value()?);
                     } else {
                         map.next_value::<serde::de::IgnoredAny>()?;
@@ -177,6 +180,12 @@ mod tests {
         assert_eq!(reply["result"]["status"], "not_appraised");
         assert_eq!(reply["artifacts"][0]["content"], "null");
         assert_eq!(on_response(&config, b"{} trailing"), Err(INVALID_INPUT));
+        for duplicate in [
+            br#"{"attestation":null,"attestation":{}}"#.as_slice(),
+            br#"{"attestation":{"first":1},"attestation":{"second":2}}"#.as_slice(),
+        ] {
+            assert_eq!(on_response(&config, duplicate), Err(INVALID_INPUT));
+        }
     }
 
     #[test]

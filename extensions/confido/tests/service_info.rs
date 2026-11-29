@@ -83,7 +83,7 @@ async fn raw_evidence_appraisal_and_files_belong_to_the_configured_service() {
     assert_eq!(record.provider, "confido");
     assert_eq!(record.endpoint, format!("{}/service-info", server.url()));
     assert_eq!(record.response_sha256, confido_core::sha256(raw.as_bytes()));
-    let result = record.result.as_ref().unwrap();
+    let result: Value = serde_json::from_str(record.result.as_ref().unwrap().get()).unwrap();
     let local = local_appraisal();
     let verifier =
         confido_core::PreparedVerifier::from_json(&serde_json::to_vec(&local["verifier"]).unwrap())
@@ -91,7 +91,7 @@ async fn raw_evidence_appraisal_and_files_belong_to_the_configured_service() {
     let context =
         confido_core::decode_context_json(&serde_json::to_vec(&local["context"]).unwrap()).unwrap();
     assert_eq!(
-        *result,
+        result,
         serde_json::to_value(verifier.verify(raw_report.as_bytes(), &context).unwrap()).unwrap()
     );
     assert_eq!(record.artifacts[0].content(), raw_report);
@@ -135,7 +135,7 @@ async fn raw_evidence_appraisal_and_files_belong_to_the_configured_service() {
     clone.get().await.unwrap();
     let latest = clone.extension_records().pop().unwrap();
     assert_eq!(
-        latest.result.as_ref().unwrap()["status"],
+        serde_json::from_str::<Value>(latest.result.as_ref().unwrap().get()).unwrap()["status"],
         "missing_evidence"
     );
     assert!(latest.artifacts.is_empty());
@@ -157,7 +157,10 @@ async fn missing_policy_collects_evidence_and_invalid_inputs_do_not_become_trust
     let (_dir, _manager, client) = reader(&server.url(), None).await;
     client.get_raw().await.unwrap();
     let record = client.extension_records().pop().unwrap();
-    assert_eq!(record.result.as_ref().unwrap()["status"], "not_appraised");
+    assert_eq!(
+        serde_json::from_str::<Value>(record.result.as_ref().unwrap().get()).unwrap()["status"],
+        "not_appraised"
+    );
     assert_eq!(record.artifacts[0].content(), report);
     drop(response);
     let malformed = server

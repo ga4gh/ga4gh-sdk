@@ -2,7 +2,7 @@ use crate::utils::convert::check_extra_args;
 use crate::PyConfiguration;
 use ga4gh_sdk::clients::serviceinfo::ServiceInfo;
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyTuple, PyType};
+use pyo3::types::{PyDict, PyList, PyTuple, PyType};
 
 /// Reads a service's service info.
 #[pyclass(name = "ServiceInfo", module = "ga4gh_sdk", subclass)]
@@ -63,6 +63,8 @@ impl PyServiceInfo {
     /// Returns the latest opaque observer results and artifact metadata.
     ///
     /// Results, endpoint URLs and artifact content may contain sensitive data.
+    /// Each result is original JSON text; decode it explicitly when needed.
+    /// Artifact paths use lossless Python filesystem decoding.
     /// The returned snapshot owns content, but does not pin temporary files.
     /// Paths remain valid only while the reader retains the records; a concurrent
     /// replacement or eviction can invalidate them. Use content for a stable copy.
@@ -73,22 +75,55 @@ impl PyServiceInfo {
     ///     Records with provider, endpoint, response digest, observation time,
     ///     result, safe error classification and artifacts with content and path.
     fn extension_records(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
-        let records: Vec<_> = self.inner.extension_records().iter().map(|r| {
-            let error = r.error.as_ref().map(|e| {
-                if let Some(native) = e.downcast_ref::<ga4gh_sdk::utils::extension::ExtensionError>() {
-                    serde_json::json!({"kind":format!("{:?}",native.kind), "status":native.status})
-                } else { serde_json::json!({"kind":"ObserverFailure"}) }
-            });
-            serde_json::json!({"provider":r.provider, "endpoint":r.endpoint,
-                "response_sha256":r.response_sha256,
-                "observed_at_unix_ms":r.observed_at.duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis(),
-                "result":r.result, "error":error,
-                "artifacts":r.artifacts.iter().map(|a| serde_json::json!({
-                    "name":a.name, "media_type":a.media_type, "content":a.content(),
-                    "temporary_path":a.path().to_string_lossy()
-                })).collect::<Vec<_>>()})
-        }).collect();
-        crate::utils::convert::to_python(py, &serde_json::json!(records))
+        let records = PyList::empty(py);
+        for record in self.inner.extension_records() {
+            let item = PyDict::new(py);
+            item.set_item("provider", &record.provider)?;
+            item.set_item("endpoint", &record.endpoint)?;
+            item.set_item("response_sha256", &record.response_sha256)?;
+            item.set_item(
+                "observed_at_unix_ms",
+                record
+                    .observed_at
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_millis(),
+            )?;
+            // Preserve the opaque value without a serde_json::Value or Python
+            // numeric conversion. The caller chooses how to parse the JSON.
+            item.set_item("result", record.result.as_ref().map(|value| value.get()))?;
+            let error = record
+                .error
+                .as_ref()
+                .map(|error| -> PyResult<_> {
+                    let value = PyDict::new(py);
+                    if let Some(native) =
+                        error.downcast_ref::<ga4gh_sdk::utils::extension::ExtensionError>()
+                    {
+                        value.set_item("kind", format!("{:?}", native.kind))?;
+                        value.set_item("status", native.status)?;
+                    } else {
+                        value.set_item("kind", "ObserverFailure")?;
+                    }
+                    Ok(value)
+                })
+                .transpose()?;
+            item.set_item("error", error)?;
+            let artifacts = PyList::empty(py);
+            for artifact in &record.artifacts {
+                let value = PyDict::new(py);
+                value.set_item("name", &artifact.name)?;
+                value.set_item("media_type", &artifact.media_type)?;
+                value.set_item("content", artifact.content())?;
+                // OsStr uses Python filesystem decoding, including Unix
+                // surrogateescape, while retaining the existing str API.
+                value.set_item("temporary_path", artifact.path().as_os_str())?;
+                artifacts.append(value)?;
+            }
+            item.set_item("artifacts", artifacts)?;
+            records.append(item)?;
+        }
+        Ok(records.into_any().unbind())
     }
 
     /// Reads the service info.
