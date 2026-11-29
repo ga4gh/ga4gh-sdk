@@ -18,7 +18,7 @@ class ConfidoIntegration(unittest.TestCase):
         evidence = {"sdk_marker": [1, 2]}
         document = {"id":"peer-id", "name":"service", "version":"1",
                     "type":{"group":"g","artifact":"tes","version":"1"},
-                    "organization":{"name":"o","url":"https://o.example"}, "attestation":evidence}
+                    "organization":{"name":"o","url":"https://o.example"}, "evidence":evidence}
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):
@@ -55,7 +55,7 @@ class ConfidoIntegration(unittest.TestCase):
                     self.assertEqual(json.loads(record["artifacts"][0]["content"]), evidence)
                     path = Path(record["artifacts"][0]["temporary_path"])
                     self.assertEqual(path.read_text(), record["artifacts"][0]["content"])
-                    del document["attestation"]
+                    del document["evidence"]
                     reader.get_service_info()
                     latest, = reader.extension_records()
                     self.assertEqual(json.loads(latest["result"])["status"], "missing_evidence")

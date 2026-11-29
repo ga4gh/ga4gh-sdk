@@ -1,0 +1,190 @@
+# Evidence verification in the SDK
+
+The SDK can retrieve a GA4GH service's metadata, pass its response to an explicitly
+configured native observer, and retain that observer's output. The Confido
+extension uses this mechanism to extract Evidence and invoke a Verifier. This
+page describes the roles, data flow and boundaries of that integration.
+
+The implementation supports Evidence appraisal. Binding the outcome to a
+particular TLS connection and deciding whether to send protected traffic are
+separate work in [#73](https://github.com/ga4gh/ga4gh-sdk/issues/73) and
+[#377](https://github.com/ga4gh/ga4gh-sdk/issues/377).
+
+## RATS vocabulary
+
+[RFC 9334](https://www.rfc-editor.org/rfc/rfc9334.html#section-4) distinguishes
+participants, messages and policies. Remote attestation is the procedure;
+Evidence is its appraisal input, rather than the Verifier's result.
+
+| Term | Meaning in this integration |
+| --- | --- |
+| Attester | Produces Evidence about a target environment. The metadata endpoint can relay it; serving JSON does not establish Attester identity. |
+| Evidence | Claims and associated protection supplied for appraisal, such as the selected profile's TEE report and vTPM quote. |
+| Verifier | Appraises Evidence; Confido implements this role here. |
+| Appraisal Policy for Evidence | Locally selected rules used by the Verifier, with the profile's required trust anchors, Endorsements and Reference Values. |
+| Attestation Results | The Verifier's appraisal output, including negative outcomes and relevant limitations. |
+| Relying Party | The application consuming Attestation Results. |
+| Appraisal Policy for Attestation Results | Application rules for interpreting those results and deciding what action to take. |
+
+Endorsements support appraisal of an environment or its keys. Reference Values
+supply expected measurements or other comparison inputs. They are not synonyms
+for Evidence or for a successful appraisal.
+
+## Components and flow
+
+```mermaid
+flowchart TD
+    A[Attester] -->|Evidence| S[Service Info endpoint]
+    S -->|Raw response| H[SDK ServiceInfo reader]
+    H -->|on_response bytes| X[Native GA4GH adapter]
+    X -->|Extracted Evidence| V[Confido Verifier]
+    C[Locally selected policy, material and expected context] --> V
+    V -->|Backend appraisal output| X
+    X -->|Generic observer envelope| R[SDK records and private artifact files]
+    R -->|Explicit access| P[Application / Relying Party]
+    P --> D[Apply policy and decide action]
+```
+
+The diagram shows appraisal enabled. With collection-only configuration (`{}`),
+the adapter retains Evidence without invoking the Verifier.
+
+This is a data-flow diagram, not a claim that every arrow authenticates its
+sender. An endpoint returning Evidence is not proof that the endpoint generated
+it or is the environment described by it.
+
+RATS roles are logical, not necessarily separate services. Here the Verifier
+library executes inside a trusted native extension in the SDK application's
+process; the Relying Party is application logic in that process. No remote
+Verifier service or process isolation is implied by the diagram.
+
+| Implementation layer | Responsibility |
+| --- | --- |
+| [Extension Manager](extensions.md) | Installations, module loading, capability negotiation and instance admission. |
+| [Native runtime](../extension-runtime/README.md) | C ABI buffers, handles and panic containment. |
+| [Observer protocol](../extension-protocol/README.md) | Shared identifiers, envelope encoding and bounded format decoding. |
+| [Service Info host](../lib/src/clients/serviceinfo/observer.rs) | Raw-response dispatch, limits, records, files and lifetime. |
+| [GA4GH adapter](../extensions/confido/src/lib.rs) | Extract Evidence, route local inputs, delegate and translate API failures. |
+| Confido library | Evidence models, cryptography, Appraisal Policy for Evidence and appraisal output. |
+| Application | Appraisal Policy for Attestation Results and decisions about actions. |
+
+1. The application installs and enables a trusted native provider, resolves its
+   capabilities and explicitly creates an instance. The Extension Manager owns
+   installation and instance admission; it does not appraise Evidence.
+2. The application attaches an observer to a `ServiceInfo` reader. The reader
+   fetches a response through its configured transport and passes the raw body
+   to `ga4gh.service-info.observer` revision 1, operation `on_response`.
+3. The Confido adapter extracts the top-level `evidence` property without
+   interpreting the evidence model. The Verifier owns profile-specific parsing,
+   signature checks and appraisal. Its selected profile currently consumes
+   Evidentia's upstream type named `AttestationResponse`; that historical type
+   name denotes the Evidence input here, not Attestation Results.
+4. A prepared Verifier holds locally selected policy/material. The adapter
+   supplies the extracted bytes and locally configured expected context for the
+   call. Peer-provided fields do not replace that configuration.
+5. The adapter serializes the backend output into the shared observer envelope.
+   The generic SDK retains opaque JSON and artifacts. The application explicitly
+   reads them and applies its own policy.
+
+The base SDK and CLI production dependency graphs do not link Confido. The
+extension is a root workspace member and shares dependency requirements and the
+Cargo lock; selecting it builds the Verifier. Workspace resolution can fetch its
+pinned Git source even when another package is selected. See
+[dependency management](dependency-management.md).
+
+## Three different data shapes
+
+The service response contains an adapter-specific Evidence source:
+
+```json
+{
+  "id": "example-service",
+  "evidence": {"profile_specific_evidence": "..."}
+}
+```
+
+This is a partial response illustrating the property, not a complete valid
+Service Info document. `evidence` is our experimental adapter convention; neither
+GA4GH nor RATS standardizes that JSON property or the example payload. The old
+unreleased property `attestation` is replaced by `evidence`, without a fallback.
+Explicit null is passed as Evidence bytes for the backend to appraise; absence
+means that this response supplies no Evidence. Duplicate `evidence` keys fail.
+
+The adapter's local instance configuration is separate:
+
+```json
+{
+  "appraisal": {
+    "verifier": {"backend_specific_policy_and_material": "..."},
+    "context": {"locally_selected_expectations": "..."}
+  }
+}
+```
+
+This illustrates configuration ownership, not a valid backend configuration.
+The [runnable configuration example](../extensions/confido/examples/observer-configuration.json)
+and [provider guide](../extensions/confido/README.md#observe-service-info) specify
+the actual contract. `{}` enables collection without appraisal;
+`{"appraisal": null}` is invalid. The backend invocation-v2 field `inputs.report`
+is an existing upstream API name; the adapter does not redefine that API.
+
+The host receives a capability envelope:
+
+```json
+{
+  "result": {"provider_defined_output": "..."},
+  "artifacts": [
+    {"name": "evidence", "media_type": "application/json", "content": "exact extracted JSON text"}
+  ]
+}
+```
+
+The [shared protocol](../extension-protocol/README.md) defines this envelope.
+Its `result` can carry the backend's Attestation Results or an adapter state;
+the generic SDK does not interpret it. Backend output is preserved, rather than
+converted into an SDK-wide `trusted` flag. Its encoding is backend-defined,
+not a universal RATS result format or a signed transferable result token.
+
+| Output | Meaning |
+| --- | --- |
+| Backend appraisal output | Verifier-provided evaluation output, potentially negative or incomplete; the Relying Party interprets its coverage and limitations. |
+| `missing_evidence` | The response has no `evidence` property. |
+| `not_appraised` | Evidence was collected without a configured appraisal. |
+| `appraisal_error` | The appraisal invocation failed; `error_status` classifies the failure. |
+| Host record error | Native invocation, envelope decoding or artifact storage failed. |
+
+Collection and invocation states are not Attestation Results. A negative appraisal
+is different from a technical failure, and neither grants permission to act.
+
+## Storage and lifetime
+
+Rust records retain the backend result as raw JSON; Python exposes JSON text.
+Neither conversion normalizes opaque number tokens. Artifacts retain extracted
+text in memory and private temporary files. Artifact labels are not file paths.
+Records correlate observations with the requested endpoint, response digest and
+observation time; that correlation is not cryptographic session binding.
+
+The host bounds native replies before copying (64 MiB), artifacts per reply (16),
+attached matching observers (16), in-flight reads (16), cached endpoints (16),
+and aggregate retained encoded replies (64 MiB). It owns scheduling, cancellation,
+ordering and eviction; the protocol codec owns format decoding.
+
+New observations replace older results for the same endpoint; late completions
+cannot overwrite newer observations. HTTP failures retain prior records with
+their original timestamps. Rust-held records can keep files alive after cache
+eviction. Python snapshots copy content but do not retain file ownership; their
+paths can become invalid after replacement/eviction. Use copied content when a
+stable Python snapshot is needed.
+
+## What an appraisal establishes
+
+The selected profile reports `evidence_only`. It does not establish that the
+current TLS peer is the Attester, provide relay resistance, or authorize a
+protected request. Configured expected nonce/time values do not by themselves
+provide a fresh challenge protocol. Coverage is limited to what the backend
+profile actually appraises; it does not imply application/model/GPU measurement,
+continuous assurance or automatic revocation checks.
+
+The [provider guide](../extensions/confido/README.md#verifier-execution-evidence)
+links the exact backend revision, domain tests and execution evidence. SDK tests
+exercise extraction, routing, result preservation and host ownership; cryptographic
+appraisal correctness stays with the Verifier's suite.

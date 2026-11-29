@@ -27,7 +27,7 @@ async fn main() -> Result<()> {
     reader.get().await?;
     for record in reader.extension_records() {
         // Default Debug contains only safe metadata. Results/artifacts are
-        // explicitly accessible for the application's appraisal policy.
+        // explicitly accessible for the Relying Party's Appraisal Policy for Attestation Results.
         println!("{record:?}");
     }
     Ok(())

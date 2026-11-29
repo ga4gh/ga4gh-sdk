@@ -1,8 +1,9 @@
-//! One appraisal method over the existing C ABI; cryptography belongs to Confido.
+//! Appraise Evidence through the Verifier; Relying Party decisions stay with callers.
 use ga4gh_extension_protocol::service_info::{self as observer, Artifact, Reply};
 use ga4gh_extension_runtime::{Failure, Provider};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
+// Remote-attestation procedure namespace; the appraise input is Evidence.
 const CAPABILITY: &[u8] = b"ga4gh.attestation.verifier";
 const INVALID_INPUT: i32 = 1;
 const UNSUPPORTED_OPERATION: i32 = 2;
@@ -49,12 +50,12 @@ fn status(error: confido_core::VerificationError) -> i32 {
     }
 }
 
-// Serde skips unrelated fields and rejects duplicate attestation keys. The
+// Serde skips unrelated fields and rejects duplicate evidence keys. The
 // custom field decoder retains explicit null as raw evidence rather than None.
 #[derive(Deserialize)]
-struct Evidence<'a> {
+struct ServiceInfoEvidence<'a> {
     #[serde(default, borrow, deserialize_with = "present_evidence")]
-    attestation: Option<&'a RawValue>,
+    evidence: Option<&'a RawValue>,
 }
 fn present_evidence<'de, D: serde::Deserializer<'de>>(
     decoder: D,
@@ -79,8 +80,9 @@ fn reply(result: impl Serialize, evidence: Option<&str>) -> Result<Vec<u8>, i32>
 }
 
 fn on_response(configuration: &Configuration, response: &[u8]) -> Result<Vec<u8>, i32> {
-    let Evidence { attestation } = serde_json::from_slice(response).map_err(|_| INVALID_INPUT)?;
-    let Some(evidence) = attestation.map(RawValue::get) else {
+    let ServiceInfoEvidence { evidence } =
+        serde_json::from_slice(response).map_err(|_| INVALID_INPUT)?;
+    let Some(evidence) = evidence.map(RawValue::get) else {
         return reply(serde_json::json!({"status":"missing_evidence"}), None);
     };
     match &configuration.appraisal {
@@ -169,19 +171,25 @@ mod tests {
         for n in 0..50_000 {
             response.push_str(&format!("\"field{n}\":0,"));
         }
-        response.push_str(r#""attestation":{ "exact" : [1, 2] }}"#);
+        response.push_str(r#""evidence":{ "exact" : [1, 2] }}"#);
         let reply: serde_json::Value =
             serde_json::from_slice(&on_response(&config, response.as_bytes()).unwrap()).unwrap();
         assert_eq!(reply["artifacts"][0]["content"], r#"{ "exact" : [1, 2] }"#);
         let reply: serde_json::Value =
-            serde_json::from_slice(&on_response(&config, br#"{"attestation":null}"#).unwrap())
+            serde_json::from_slice(&on_response(&config, br#"{"evidence":null}"#).unwrap())
                 .unwrap();
         assert_eq!(reply["result"]["status"], "not_appraised");
         assert_eq!(reply["artifacts"][0]["content"], "null");
+        // The old experimental property does not supply Evidence under this contract.
+        let legacy: serde_json::Value = serde_json::from_slice(
+            &on_response(&config, br#"{"attestation":{"legacy":true}}"#).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(legacy["result"]["status"], "missing_evidence");
         assert_eq!(on_response(&config, b"{} trailing"), Err(INVALID_INPUT));
         for duplicate in [
-            br#"{"attestation":null,"attestation":{}}"#.as_slice(),
-            br#"{"attestation":{"first":1},"attestation":{"second":2}}"#.as_slice(),
+            br#"{"evidence":null,"evidence":{}}"#.as_slice(),
+            br#"{"evidence":{"first":1},"evidence":{"second":2}}"#.as_slice(),
         ] {
             assert_eq!(on_response(&config, duplicate), Err(INVALID_INPUT));
         }

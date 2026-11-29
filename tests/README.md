@@ -424,7 +424,7 @@ Run `make confido-extension`, then `make confido-python PYTHON=python` with the
 matching base SDK wheel installed. These exercise the same native provider from
 Rust and Python with a minimal empty-evidence/material invocation smoke test and
 representative invocation/configuration failures. Signed positive/negative
-attestation fixtures and verdict tests stay in Confido. Adapter tests cover delegation, metadata,
+signed Evidence fixtures and appraisal tests stay in Confido. Adapter tests cover delegation, metadata,
 local-input routing, exact embedded evidence and observer states. Confido owns
 the exhaustive cryptographic, policy and decoder matrix.
 

@@ -34,7 +34,7 @@ The prototype surfaced questions about evidence appraisal, binding evidence to
 the communicating peer, and assurance of system state after attestation.
 Subsequent applied R&D, including work by JAN DIGITRUST, informed the project’s
 direction. Confido is now being developed openly with a focus on the Verifier
-role: appraising attestation evidence against configured policy, trust anchors
+role: appraising Evidence against configured policy, trust anchors
 and reference values. The project history and rationale for an inspectable,
 open verifier are documented in [Confido #8](https://github.com/genxnetwork/confido/issues/8).
 
@@ -58,6 +58,11 @@ revision are owned by root `Cargo.toml` and resolved in root `Cargo.lock`.
 `make confido-extension` builds and tests it separately using the common target
 directory. The base SDK does not link the Verifier. See the
 [dependency guide](../../docs/dependency-management.md).
+
+Run the authoring Make targets sequentially within a checkout. Packaging requires
+stable build inputs and exclusive ownership of its target/output trees for the
+whole operation. Concurrent runs need separate checkouts/target and output trees
+or external serialization; isolated CI jobs have their own checkouts.
 
 The build wrapper delegates to the SDK's [shared packaging helper](../../docs/extensions.md#package-a-native-provider), supplying Confido's Cargo package and library target.
 
@@ -127,6 +132,13 @@ result = json.loads(reply)
 print(result["status"])
 ```
 
+## Architecture and RATS terminology
+
+See [Evidence verification in the SDK](../../docs/evidence-verification.md) for
+roles, messages, policy ownership, data flow, storage and the current guarantees.
+Evidence is the Verifier input; Attestation Results are its appraisal output.
+The application acts as the Relying Party and decides what action to take.
+
 ## Observe Service Info
 
 Attach at most 16 explicitly initialised observer instances with `ServiceInfo::with_observers`
@@ -135,12 +147,19 @@ in Rust or `ServiceInfo.with_observers` in Python. Instances can be selected usi
 initialisation; interpreting appraisal results remains the application's job.
 
 The SDK passes the entire raw response to `on_response`. The Confido **adapter**
-extracts the top-level `attestation` additional property; its value is the existing
+extracts the top-level `evidence` additional property; its value is the existing
 Evidentia `AttestationResponse` JSON, including TEE report, vTPM quote and
 certificate. This is our extension field, not a field defined by GA4GH. The
 Verifier core receives only the extracted evidence. The SDK knows neither this
-field name nor a TEE/vTPM model. Exact JSON bytes inside `attestation` are preserved; duplicate top-level
-`attestation` fields are rejected as ambiguous.
+field name nor a TEE/vTPM model. `AttestationResponse` is the upstream type name;
+its input role here is Evidence, not Attestation Results. Exact JSON bytes inside
+`evidence` are preserved; duplicate top-level
+`evidence` fields are rejected as ambiguous.
+
+Migration before release: the former experimental top-level `attestation`
+property is replaced by `evidence`; update producers accordingly. The adapter
+reads only `evidence`, without a legacy-field fallback. This is an SDK adapter
+convention, not a GA4GH- or RATS-standardized JSON property.
 
 Configure the observer with two independently selected local inputs:
 
@@ -277,7 +296,7 @@ Run `make confido-extension`, then `make confido-python PYTHON=python` with a
 matching base SDK wheel installed. The native smoke test makes one completed
 invocation of the real backend with empty evidence/material, then checks complete
 result passthrough against a direct backend call. It does not assert an expected
-attestation verdict. Python replays the same invocation and classified API failures.
+appraisal outcome. Python replays the same invocation and classified API failures.
 The adapter tests cover dispatch, metadata projection, status mapping, local-input
 routing and byte preservation. Service Info tests use opaque marker JSON and
 exercise collection/missing states and transport-size expansion.
@@ -310,7 +329,7 @@ The exact merged commit's upstream
 passed, including the [portable job](https://github.com/genxnetwork/confido/actions/runs/46297784203/job/141455580619):
 locked verifier/client tests, CLI build and dependency guard, installed Python
 tests, and browser/WASM checks. This records execution of the owning Verifier
-tests rather than copying their attestation scenarios into the SDK.
+tests rather than copying their evidence-appraisal scenarios into the SDK.
 
 These are automated fixture/contract checks; they do not establish production-TEE
 appraisal or live TLS session binding.

@@ -53,7 +53,7 @@ impl ServiceInfo {
     }
 
     /// Latest records from attached observers, retaining artifacts and their files.
-    /// Missing evidence and observer failures replace previous appraisals. Clones
+    /// New observations and observer failures replace previous results. Clones
     /// share records; older overlapping requests cannot overwrite newer ones.
     /// An HTTP failure retains the previous records with their original timestamps.
     /// At most 16 completed endpoints and 64 MiB of encoded replies are retained.

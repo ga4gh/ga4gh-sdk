@@ -4,7 +4,7 @@ use serde_json::{json, Value};
 use std::{env, fs};
 
 const CAPABILITY: &str = "ga4gh.attestation.verifier";
-// A real backend invocation without attestation data. Its verdict is not an SDK
+// A real backend invocation without Evidence. Its appraisal outcome is not an SDK
 // assertion: the contract here is delegation and unchanged result serialization.
 fn invocation() -> Vec<u8> {
     let configuration: Value =

@@ -1,4 +1,4 @@
-//! Opt-in observers of raw Service Info responses; no evidence models live here.
+//! Opt-in observers of raw Service Info responses; no provider-specific models live here.
 use crate::utils::extension::ExtensionInstance;
 use ga4gh_extension_protocol::service_info::{decode_reply, ON_RESPONSE, REVISION};
 use serde_json::value::RawValue;
@@ -18,7 +18,7 @@ use std::{
 /// Raw Service Info observer interface supported by this host.
 pub use ga4gh_extension_protocol::service_info::CAPABILITY as OBSERVER_CAPABILITY;
 // An 8 MiB response may grow when embedded as a JSON string, with additional
-// opaque appraisal output. Keep that transport overhead bounded separately.
+// opaque provider output. Keep that transport overhead bounded separately.
 const MAX_REPLY: usize = 64 << 20;
 const MAX_ENDPOINTS: usize = 16;
 const MAX_OBSERVERS: usize = 16;
@@ -61,7 +61,7 @@ pub struct ExtensionRecord {
     /// Original opaque JSON value, preserving number tokens and inner formatting.
     /// Parsing and interpreting its trust semantics belongs to the adapter/application.
     pub result: Option<Box<RawValue>>,
-    /// Input or appraisal artifacts, including their temporary-file ownership.
+    /// Provider-defined artifacts, including their temporary-file ownership.
     pub artifacts: Vec<ExtensionArtifact>,
     /// Structured invocation, protocol or storage failure; supersedes any older result.
     pub error: Option<Arc<crate::Error>>,

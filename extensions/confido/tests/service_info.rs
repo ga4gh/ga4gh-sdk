@@ -10,13 +10,13 @@ fn local_appraisal() -> Value {
         .unwrap()["appraisal"]
         .clone()
 }
-fn report() -> String {
+fn sample_evidence() -> String {
     r#"{ "sdk_marker" : [1, 2] }"#.into()
 }
-fn body(report: Option<&str>) -> String {
+fn body(evidence: Option<&str>) -> String {
     let info = r#""id":"PEER_CLAIMED_ID", "name":"service", "type":{"group":"g","artifact":"tes","version":"1"}, "organization":{"name":"o","url":"https://o.example"},"version":"1""#;
-    match report {
-        Some(report) => format!("{{{info},\"attestation\":{report}}}"),
+    match evidence {
+        Some(evidence) => format!("{{{info},\"evidence\":{evidence}}}"),
         None => format!("{{{info}}}"),
     }
 }
@@ -102,10 +102,10 @@ async fn concurrent_observations_keep_opaque_inputs_and_local_contexts_associate
 #[tokio::test]
 async fn collection_mode_and_invalid_json_use_adapter_states() {
     let mut server = mockito::Server::new_async().await;
-    let report = report();
+    let evidence = sample_evidence();
     let response = server
         .mock("GET", "/service-info")
-        .with_body(body(Some(&report)))
+        .with_body(body(Some(&evidence)))
         .create_async()
         .await;
     let (_dir, _manager, client) = reader(&server.url(), None).await;
@@ -115,7 +115,7 @@ async fn collection_mode_and_invalid_json_use_adapter_states() {
         serde_json::from_str::<Value>(record.result.as_ref().unwrap().get()).unwrap()["status"],
         "not_appraised"
     );
-    assert_eq!(record.artifacts[0].content(), report);
+    assert_eq!(record.artifacts[0].content(), evidence);
     drop(response);
     let malformed = server
         .mock("GET", "/service-info")
@@ -136,7 +136,7 @@ async fn near_body_limit_evidence_survives_json_string_transport_expansion() {
     let mut server = mockito::Server::new_async().await;
     let evidence =
         serde_json::to_string(&json!({"value":"\\".repeat((8 << 20) / 2 - 16)})).unwrap();
-    let raw = format!("{{\"attestation\":{evidence}}}");
+    let raw = format!("{{\"evidence\":{evidence}}}");
     assert!(raw.len() <= 8 << 20);
     let reply = serde_json::to_vec(&json!({"result":{"status":"not_appraised"},
         "artifacts":[{"name":"evidence","media_type":"application/json","content":evidence}]}))

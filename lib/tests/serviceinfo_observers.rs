@@ -15,7 +15,7 @@ use std::{
 #[path = "support/native_fixture.rs"]
 mod native_fixture;
 
-fn report() -> String {
+fn opaque_payload() -> String {
     r#"{ "opaque" : [1, 2] }"#.into()
 }
 fn body(value: Option<&str>) -> String {
@@ -92,7 +92,7 @@ async fn older_response_cannot_replace_newer_observation_or_retained_records_aft
         let endpoint = format!("http://{}", listener.local_addr().unwrap());
         let (entered, waiting) = tokio::sync::oneshot::channel();
         let (release, resume) = std::sync::mpsc::channel();
-        let old = body(Some(&report()));
+        let old = body(Some(&opaque_payload()));
         let baseline = body(Some(r#"{"baseline":true}"#));
         let expected_baseline = baseline.clone();
         let new = body(None);
@@ -160,7 +160,7 @@ async fn endpoint_cache_evicts_files_and_failed_fetches_do_not_consume_its_capac
     let mut server = mockito::Server::new_async().await;
     let response = server
         .mock("GET", "/service-info")
-        .with_body(body(Some(&report())))
+        .with_body(body(Some(&opaque_payload())))
         .create_async()
         .await;
     let (_directory, _manager, client) = reader(&server.url()).await;
@@ -208,7 +208,7 @@ async fn fragments_share_one_observation_and_keep_relative_transport_paths() {
     let mut server = mockito::Server::new_async().await;
     let first = server
         .mock("GET", "/service-info")
-        .with_body(body(Some(&report())))
+        .with_body(body(Some(&opaque_payload())))
         .create_async()
         .await;
     let (_dir, _manager, client) = reader(&server.url()).await;
@@ -217,7 +217,7 @@ async fn fragments_share_one_observation_and_keep_relative_transport_paths() {
     let old_path = retained.artifacts[0].path().to_owned();
     assert_eq!(
         fs::read_to_string(&old_path).unwrap(),
-        body(Some(&report()))
+        body(Some(&opaque_payload()))
     );
     #[cfg(unix)]
     {
@@ -250,9 +250,9 @@ async fn fragments_share_one_observation_and_keep_relative_transport_paths() {
 #[tokio::test]
 async fn aggregate_reply_budget_evicts_old_artifacts_before_endpoint_limit() {
     let mut server = mockito::Server::new_async().await;
-    let evidence =
+    let payload =
         serde_json::to_string(&json!({"value":"\\".repeat((8 << 20) / 2 - 1024)})).unwrap();
-    let raw = body(Some(&evidence));
+    let raw = body(Some(&payload));
     let response = server
         .mock("GET", mockito::Matcher::Regex("^/large/[0-9]+$".into()))
         .with_body(raw)
@@ -298,7 +298,7 @@ async fn cancelled_fetches_preserve_full_cache_and_release_pending_capacity() {
                 let mut rest = Vec::new();
                 stream.read_to_end(&mut rest).unwrap();
             } else {
-                let response = body(Some(&report()));
+                let response = body(Some(&opaque_payload()));
                 write!(
                     stream,
                     "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
