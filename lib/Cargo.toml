@@ -48,6 +48,7 @@ default-features = false
 features = ["json", "multipart", "stream", "charset", "http2", "system-proxy"]
 
 [dev-dependencies]
+ga4gh-extension-protocol = { path = "../extension-protocol", version = "0.1.1" }
 cc = "1"
 # Polls a reqwest body directly, for a body error in the tests of `error.rs`
 http-body-util = "0.1"
@@ -65,6 +66,7 @@ default = ["reqwest/default-tls"]
 # Python wheels opt into rustls with the host's trusted certificate roots.
 rustls-native-roots = ["reqwest/rustls-tls-native-roots"]
 workflow-contracts = ["dep:jsonschema", "dep:num-bigint", "dep:num-rational"]
+observer-protocol-tests = []
 integration_tests = []
 wes_docker_integration_tests = []
 # Runs the TES client against proTES and Funnel; see tests/README.md.

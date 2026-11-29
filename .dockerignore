@@ -11,6 +11,7 @@
 !LICENSE
 !extension-abi/
 !extension-runtime/
+!extension-protocol/
 !lib/
 !cli/
 !cli-protocol/

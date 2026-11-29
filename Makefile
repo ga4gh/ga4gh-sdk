@@ -65,6 +65,18 @@ check: lint build test ## Run the standard checks from AGENTS.md
 extension-package-tests: ## Test shared native extension packaging without building providers
 	python3 -B -m unittest discover -s utils -p 'test_extension_package.py'
 
+OBSERVER_DIR := examples/native-observer
+OBSERVER_PACKAGE := $(abspath target/observer-package)
+
+.PHONY: observer-protocol
+observer-protocol: ## Exercise a standalone observer using only protocol and runtime dependencies
+	$(CARGO) fmt --manifest-path $(OBSERVER_DIR)/Cargo.toml --all --check
+	CARGO_TARGET_DIR=$(abspath target) $(CARGO) clippy --locked --manifest-path $(OBSERVER_DIR)/Cargo.toml --all-targets -- -D warnings
+	@observer_tree=$$($(CARGO) tree --locked --manifest-path $(OBSERVER_DIR)/Cargo.toml -e normal,build --prefix none); if grep -Eq '^(ga4gh-lib|ga4gh-cli|confido) ' <<< "$$observer_tree"; then echo 'Observer example depends on the SDK or Verifier' >&2; exit 1; fi
+	CARGO_TARGET_DIR=$(abspath target) python3 $(OBSERVER_DIR)/package.py --debug $(OBSERVER_PACKAGE)
+	$(CARGO) clippy --locked -p ga4gh-lib --features observer-protocol-tests --test observer_protocol -- -D warnings
+	GA4GH_OBSERVER_MANIFEST=$(OBSERVER_PACKAGE)/manifest.json $(CARGO) test --locked -p ga4gh-lib --features observer-protocol-tests --test observer_protocol
+
 .PHONY: workflow-extension
 workflow-extension: extension-package-tests ## Package and test the workflow provider independently of the CLI
 	python3 -B -m unittest discover -s extensions/workflow -p 'test_package.py'

@@ -60,6 +60,8 @@ jobs:
             echo '::error::The standalone CLI enables ga4gh-lib/workflow-contracts'
             exit 1
           fi
+      - name: Exercise the independently built observer protocol
+        run: make observer-protocol
       - name: Exercise the independently built workflow provider
         run: make workflow-extension
 
@@ -78,6 +80,8 @@ jobs:
           tool: cargo-deny@0.20.2
       - name: Check advisories
         run: cargo deny --locked check advisories
+      - name: Check observer example lockfile
+        run: cargo deny --manifest-path examples/native-observer/Cargo.toml --config "$PWD/deny.toml" --locked check advisories
       - name: Check workflow provider lockfile
         run: cargo deny --manifest-path extensions/workflow/Cargo.toml --config "$PWD/deny.toml" --locked check advisories
 

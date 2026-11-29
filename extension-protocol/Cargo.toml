@@ -1,0 +1,11 @@
+[package]
+name = "ga4gh-extension-protocol"
+description = "JSON capability contracts for GA4GH native extension hosts and providers"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value"] }
