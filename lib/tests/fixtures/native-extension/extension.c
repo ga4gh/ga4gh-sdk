@@ -37,7 +37,7 @@ static void pause_ms(void) {
 #error Define TARGET_TRIPLE to the host Rust target triple
 #endif
 
-#ifdef OBSERVER_FIXTURE
+#if defined(OBSERVER_FIXTURE) || defined(OBSERVER_ECHO_FIXTURE)
 #define OBSERVER_CAPS ",\"ga4gh.service-info.observer\":[1]"
 #else
 #define OBSERVER_CAPS ""
@@ -140,6 +140,43 @@ static int32_t invoke(
 ) {
     Instance *instance = (Instance *)handle;
     int32_t status = 0;
+#ifdef OBSERVER_ECHO_FIXTURE
+    if (bytes_equal(capability, "ga4gh.service-info.observer") && revision == 1 &&
+        bytes_equal(operation, "on_response")) {
+        static const char before[] = "{\"result\":{\"observed\":true},\"artifacts\":[{\"name\":\"raw\",\"media_type\":\"application/json\",\"content\":\"";
+        static const char after[] = "\"}]}";
+        static const char hex[] = "0123456789abcdef";
+        if (input.len > (SIZE_MAX - sizeof(before) - sizeof(after)) / 6) {
+            abort();
+        }
+        unsigned char *buffer = malloc(sizeof(before) + 6 * input.len + sizeof(after));
+        if (!buffer) {
+            abort();
+        }
+        size_t length = sizeof(before) - 1;
+        memcpy(buffer, before, length);
+        for (size_t n = 0; n < input.len; n++) {
+            unsigned char c = input.data[n];
+            if (c == '"' || c == '\\') {
+                buffer[length++] = '\\';
+                buffer[length++] = c;
+            } else if (c < 0x20) {
+                memcpy(buffer + length, "\\u00", 4);
+                length += 4;
+                buffer[length++] = hex[c >> 4];
+                buffer[length++] = hex[c & 15];
+            } else {
+                buffer[length++] = c;
+            }
+        }
+        memcpy(buffer + length, after, sizeof(after) - 1);
+        length += sizeof(after) - 1;
+        output->data = buffer;
+        output->len = length;
+        instance->pending_buffers++;
+        return 0;
+    }
+#endif
 #ifdef OBSERVER_FIXTURE
     if (bytes_equal(capability, "ga4gh.service-info.observer") && revision == 1 &&
         bytes_equal(operation, "on_response")) {

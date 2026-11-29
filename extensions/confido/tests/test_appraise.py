@@ -44,7 +44,7 @@ class ConfidoIntegration(unittest.TestCase):
                 manager.enable("confido")
                 capability = "ga4gh.service-info.observer"
                 resolved = manager.resolve("confido", capabilities={capability:[1]})
-                observer = manager.create_instance(resolved, json.dumps({"appraisal":envelope}).encode())
+                observer = manager.create_instance(resolved, Path(__file__).with_name("observer-configuration.json").read_bytes())
                 endpoint = f"http://127.0.0.1:{server.server_port}"
                 reader = ServiceInfo(Configuration(endpoint)).with_observers([observer])
                 reader.get_service_info()
@@ -85,7 +85,7 @@ class ConfidoIntegration(unittest.TestCase):
                         manager.create_instance(resolved, base64.b64decode(case["configuration"]))
                     self.assertEqual(error.exception.kind, "InitializationFailed")
                     self.assertEqual(error.exception.status, case["error_status"])
-                    self.assertNotIn("PRIVATE_BAD_NONCE", str(error.exception) + repr(error.exception))
+                    self.assertNotIn("PRIVATE_BAD_CONFIGURATION", str(error.exception) + repr(error.exception))
                     return
                 if "error_status" in case:
                     with self.assertRaises(ExtensionError) as error:

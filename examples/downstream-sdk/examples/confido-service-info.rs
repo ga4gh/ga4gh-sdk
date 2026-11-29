@@ -12,7 +12,7 @@ async fn main() -> Result<()> {
     let root = args.next().context("expected service API root")?;
     let local = args
         .next()
-        .context("expected local verification-input-v2 template")?;
+        .context("expected local observer configuration JSON")?;
     let manager = ExtensionManager::open(registry)?;
     let resolved = manager.resolve(
         "confido",
@@ -20,8 +20,7 @@ async fn main() -> Result<()> {
         None,
         &[(OBSERVER_CAPABILITY.into(), vec![1])].into(),
     )?;
-    let template: serde_json::Value = serde_json::from_slice(&fs::read(local)?)?;
-    let configuration = serde_json::to_vec(&serde_json::json!({"appraisal":template}))?;
+    let configuration = fs::read(local)?;
     let observer = unsafe { manager.create_instance(&resolved, &configuration)? };
     let config = Configuration::new(root.to_str().context("API root must be UTF-8")?.parse()?);
     let reader = ServiceInfo::new(&config)?.with_observers(vec![observer])?;

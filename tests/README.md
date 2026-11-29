@@ -421,13 +421,18 @@ This suite uses native WES discovery; it makes no external-node/federation claim
 ## Confido appraisal extension
 
 Run `make confido-extension`, then `make confido-python PYTHON=python` with the
-matching base SDK wheel installed. These exercise the same native method from
-Rust and Python using signed synthetic evidence and negative cases, without
-additional binding packages. Service Info tests cover exact embedded evidence,
-locally selected policy, private temporary-file ownership, missing evidence,
-observer failure and out-of-order responses; Python exercises the same discovery
-hook. See the [Confido guide](../extensions/confido/README.md#scope-and-checks)
-for fixture provenance, coverage and the distinction from TLS session binding.
+matching base SDK wheel installed. These exercise the same native provider from
+Rust and Python with two fixed backend-owned signed fixtures and representative
+invocation/configuration failures. Adapter tests cover delegation, metadata,
+local-input routing, exact embedded evidence and observer states. Confido owns
+the exhaustive cryptographic, policy and decoder matrix.
+
+Generic cache, cancellation, budget and temporary-file lifecycle regressions run
+in the default workspace suite (`lib/tests/serviceinfo_observers.rs`) using the
+shared opaque C provider, independently of Confido. Python also exercises the
+real adapter's discovery hook. See the
+[Confido guide](../extensions/confido/README.md#scope-and-checks) for pinned
+upstream test links, fixture provenance and the distinction from TLS session binding.
 
 ## TRS public registries
 

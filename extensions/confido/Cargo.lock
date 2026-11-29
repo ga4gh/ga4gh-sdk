@@ -245,7 +245,7 @@ dependencies = [
 [[package]]
 name = "confido"
 version = "0.2.1-alpha.1"
-source = "git+https://github.com/jandigitrust/confido?rev=17841fb644cd15823968fcb6c34af077bf443764#17841fb644cd15823968fcb6c34af077bf443764"
+source = "git+https://github.com/jandigitrust/confido?rev=014c33b8b8b22ccca8886b513e215ea847ebd520#014c33b8b8b22ccca8886b513e215ea847ebd520"
 dependencies = [
  "base64 0.13.1",
  "evidence-core",
@@ -567,7 +567,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
  "confido",
- "ga4gh-extension-abi",
+ "ga4gh-extension-runtime",
  "ga4gh-lib",
  "mockito",
  "serde",
@@ -580,6 +580,13 @@ dependencies = [
 [[package]]
 name = "ga4gh-extension-abi"
 version = "0.1.1"
+
+[[package]]
+name = "ga4gh-extension-runtime"
+version = "0.1.1"
+dependencies = [
+ "ga4gh-extension-abi",
+]
 
 [[package]]
 name = "ga4gh-lib"

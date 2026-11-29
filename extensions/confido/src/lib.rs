@@ -1,12 +1,6 @@
 //! One appraisal method over the existing C ABI; cryptography belongs to Confido.
-use ga4gh_extension_abi as abi;
+use ga4gh_extension_runtime::{Failure, Provider};
 use serde::Deserialize;
-use std::{
-    ffi::c_void,
-    panic::{catch_unwind, AssertUnwindSafe},
-    ptr,
-};
-
 const CAPABILITY: &[u8] = b"ga4gh.attestation.verifier";
 const OBSERVER: &[u8] = b"ga4gh.service-info.observer";
 const INVALID_INPUT: i32 = 1;
@@ -15,16 +9,26 @@ const VERIFIER_FAILURE: i32 = 3;
 const UNSUPPORTED_PROFILE: i32 = 4;
 
 // Only this outer configuration belongs to the GA4GH adapter. The caller
-// supplies/approves its appraisal template locally, never from Service Info.
+// supplies/approves policy, material and expected context locally, never from Service Info.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ConfigurationInput {
     #[serde(default)]
-    appraisal: Option<Box<serde_json::value::RawValue>>,
+    appraisal: Option<AppraisalInput>,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AppraisalInput {
+    verifier: Box<serde_json::value::RawValue>,
+    context: Box<serde_json::value::RawValue>,
+}
+struct Appraisal {
+    verifier: confido_core::PreparedVerifier,
+    context: confido_core::VerificationContext,
+}
 struct Configuration {
-    appraisal: Option<confido_core::VerificationRequest>,
+    appraisal: Option<Appraisal>,
 }
 
 // Domain categories are owned by Confido; the SDK owns these ABI statuses.
@@ -76,12 +80,13 @@ fn on_response(configuration: &Configuration, response: &[u8]) -> Result<Vec<u8>
         return serde_json::to_vec(&serde_json::json!({"result":{"status":"missing_evidence"}}))
             .map_err(|_| VERIFIER_FAILURE);
     };
-    let result = if let Some(template) = &configuration.appraisal {
-        // Evidence is the only peer-controlled input. Reuse decoded local
-        // material and expectations without constructing another JSON envelope.
-        let mut input = template.as_input();
-        input.report_json = evidence.get().as_bytes();
-        match confido_core::verify(input, &template.policy_json, &template.context) {
+    let result = if let Some(appraisal) = &configuration.appraisal {
+        // Evidence is the only peer-controlled input. Prepared policy/material
+        // and expected context were selected locally at instance creation.
+        match appraisal
+            .verifier
+            .verify(evidence.get().as_bytes(), &appraisal.context)
+        {
             Ok(result) => serde_json::to_value(result).map_err(|_| VERIFIER_FAILURE)?,
             Err(error) => {
                 serde_json::json!({"status":"appraisal_error", "error_status":status(error)})
@@ -101,143 +106,54 @@ fn appraise(bytes: &[u8]) -> Result<Vec<u8>, i32> {
     serde_json::to_vec(&result).map_err(|_| VERIFIER_FAILURE)
 }
 
-// The remaining code adapts this function to the SDK's existing native ABI.
-// Borrowed pointers are valid for the duration of each host call (ABI contract).
-unsafe fn bytes<'a>(value: abi::Bytes) -> Result<&'a [u8], i32> {
-    if value.len > confido_core::MAX_BUNDLE {
-        return Err(INVALID_INPUT);
-    }
-    if value.len == 0 {
-        return Ok(&[]);
-    }
-    if value.data.is_null() {
-        return Err(INVALID_INPUT);
-    }
-    Ok(unsafe { std::slice::from_raw_parts(value.data, value.len) })
-}
-fn owned(bytes: Vec<u8>) -> abi::OwnedBytes {
-    let bytes = bytes.into_boxed_slice();
-    abi::OwnedBytes {
-        len: bytes.len(),
-        data: Box::into_raw(bytes).cast(),
-    }
-}
-unsafe extern "C" fn create(
-    config: abi::Bytes,
-    instance: *mut *mut c_void,
-    error: *mut abi::OwnedBytes,
-) -> i32 {
-    if !error.is_null() {
-        unsafe {
-            error.write(abi::OwnedBytes::default());
-        }
-    }
-    if instance.is_null() {
-        return INVALID_INPUT;
-    }
-    unsafe {
-        instance.write(ptr::null_mut());
-    }
-    let result = catch_unwind(AssertUnwindSafe(|| -> Result<_, i32> {
+impl Provider for Configuration {
+    const MAX_INPUT: usize = confido_core::MAX_BUNDLE;
+    const INVALID_INPUT: i32 = INVALID_INPUT;
+    const PANIC_STATUS: i32 = VERIFIER_FAILURE;
+
+    fn create(bytes: &[u8]) -> Result<Self, Failure> {
         let input: ConfigurationInput =
-            serde_json::from_slice(unsafe { bytes(config)? }).map_err(|_| INVALID_INPUT)?;
-        let config = Configuration {
-            appraisal: input
-                .appraisal
-                .map(|raw| confido_core::VerificationRequest::from_json(raw.get().as_bytes()))
-                .transpose()
-                .map_err(status)?,
-        };
-        Ok(Box::into_raw(Box::new(config)).cast::<c_void>())
-    }));
-    match result {
-        Ok(Ok(value)) => {
-            unsafe {
-                instance.write(value);
-            }
-            abi::OK
-        }
-        Ok(Err(status)) => status,
-        Err(_) => VERIFIER_FAILURE,
-    }
-}
-unsafe extern "C" fn invoke(
-    instance: *mut c_void,
-    capability: abi::Bytes,
-    revision: u32,
-    operation: abi::Bytes,
-    input: abi::Bytes,
-    output: *mut abi::OwnedBytes,
-) -> i32 {
-    if output.is_null() {
-        return INVALID_INPUT;
-    }
-    unsafe {
-        output.write(abi::OwnedBytes::default());
-    }
-    if instance.is_null() {
-        return INVALID_INPUT;
-    }
-    let result = catch_unwind(AssertUnwindSafe(|| {
-        if revision != 1 {
-            return Err(UNSUPPORTED_OPERATION);
-        }
-        match (unsafe { bytes(capability)? }, unsafe { bytes(operation)? }) {
-            (CAPABILITY, b"appraise") => appraise(unsafe { bytes(input)? }),
-            (OBSERVER, b"on_response") => {
-                on_response(unsafe { &*instance.cast::<Configuration>() }, unsafe {
-                    bytes(input)?
+            serde_json::from_slice(bytes).map_err(|_| Failure::new(INVALID_INPUT))?;
+        let appraisal = input
+            .appraisal
+            .map(|input| {
+                Ok(Appraisal {
+                    verifier: confido_core::PreparedVerifier::from_json(
+                        input.verifier.get().as_bytes(),
+                    )
+                    .map_err(status)?,
+                    context: confido_core::decode_context_json(input.context.get().as_bytes())
+                        .map_err(status)?,
                 })
-            }
+            })
+            .transpose()
+            .map_err(Failure::new)?;
+        Ok(Self { appraisal })
+    }
+
+    fn invoke(
+        &mut self,
+        capability: &[u8],
+        revision: u32,
+        operation: &[u8],
+        input: &[u8],
+    ) -> Result<Vec<u8>, Failure> {
+        if revision != 1 {
+            return Err(Failure::new(UNSUPPORTED_OPERATION));
+        }
+        match (capability, operation) {
+            (CAPABILITY, b"appraise") => appraise(input),
+            (OBSERVER, b"on_response") => on_response(self, input),
             _ => Err(UNSUPPORTED_OPERATION),
         }
-    }));
-    match result {
-        Ok(Ok(reply)) => {
-            unsafe {
-                output.write(owned(reply));
-            }
-            abi::OK
-        }
-        Ok(Err(status)) => status,
-        Err(_) => VERIFIER_FAILURE,
+        .map_err(Failure::new)
     }
 }
-unsafe extern "C" fn destroy(instance: *mut c_void) {
-    if !instance.is_null() {
-        unsafe {
-            drop(Box::from_raw(instance.cast::<Configuration>()));
-        }
-    }
-}
-unsafe extern "C" fn free(_: *mut c_void, bytes: abi::OwnedBytes) {
-    if !bytes.data.is_null() {
-        unsafe {
-            drop(Box::from_raw(ptr::slice_from_raw_parts_mut(
-                bytes.data, bytes.len,
-            )));
-        }
-    }
-}
-static DESCRIPTOR: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/descriptor.json"));
-static API: abi::ApiV1 = abi::ApiV1 {
-    header: abi::Header {
-        abi_version: abi::ABI_VERSION,
-        struct_size: size_of::<abi::ApiV1>() as u32,
-    },
-    descriptor: abi::Bytes {
-        data: DESCRIPTOR.as_ptr(),
-        len: DESCRIPTOR.len(),
-    },
-    create_instance: Some(create),
-    invoke: Some(invoke),
-    destroy_instance: Some(destroy),
-    free_buffer: Some(free),
-};
-#[no_mangle]
-pub extern "C" fn ga4gh_extension_get_api_v1() -> *const abi::ApiV1 {
-    &API
-}
+
+ga4gh_extension_runtime::export_provider!(
+    Configuration,
+    include_bytes!(concat!(env!("OUT_DIR"), "/descriptor.json"))
+);
 
 #[cfg(test)]
 mod tests {

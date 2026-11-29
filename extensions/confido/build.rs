@@ -22,6 +22,7 @@ fn main() {
             "operations": ["appraise"],
             "input_schema": format!("confido.verification-input/{}", confido_core::INPUT_SCHEMA_VERSION),
             "input_schema_versions": support.input_schema_versions,
+            "configuration_schema_versions": support.configuration_schema_versions,
             "policy_schema_versions": support.policy_schema_versions,
             "profiles": profiles, "scope": support.scope
         }}}

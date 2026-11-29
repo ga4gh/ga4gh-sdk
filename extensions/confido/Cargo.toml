@@ -1,8 +1,8 @@
 [workspace]
 
 [workspace.dependencies]
-# Temporary development pin from JAN PR #15 / branch feat/14-verifier-invocation-contracts.
-confido-core = { package = "confido", git = "https://github.com/jandigitrust/confido", rev = "17841fb644cd15823968fcb6c34af077bf443764" }
+# Exact development pin from JAN PR #16 (Prepared Verifier), based on upstream 1eea69be.
+confido-core = { package = "confido", git = "https://github.com/jandigitrust/confido", rev = "014c33b8b8b22ccca8886b513e215ea847ebd520" }
 
 [package]
 name = "ga4gh-confido-extension"
@@ -16,7 +16,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 confido-core.workspace = true
-ga4gh-extension-abi = { path = "../../extension-abi" }
+ga4gh-extension-runtime = { path = "../../extension-runtime" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 

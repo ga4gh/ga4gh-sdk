@@ -2,13 +2,14 @@
 
 `confido` exposes `appraise` in `ga4gh.attestation.verifier` revision 1 and
 `on_response` in `ga4gh.service-info.observer` revision 1. It calls the actual
-[Confido Verifier](https://github.com/jandigitrust/confido/tree/17841fb644cd15823968fcb6c34af077bf443764/verifier),
-temporarily pinned to `17841fb644cd15823968fcb6c34af077bf443764` from the JAN
-downstream development branch `feat/14-verifier-invocation-contracts`.
-The shared invocation API is tracked in [JAN #14](https://github.com/jandigitrust/confido/issues/14)
-and its open [PR #15](https://github.com/jandigitrust/confido/pull/15). Replace this
-development pin with an agreed integration revision once that work lands; Cargo
-uses an exact commit, so moving the branch does not change SDK builds.
+[Confido Verifier](https://github.com/jandigitrust/confido/tree/014c33b8b8b22ccca8886b513e215ea847ebd520/verifier),
+with an exact development pin at `014c33b8b8b22ccca8886b513e215ea847ebd520`
+from [JAN PR #16](https://github.com/jandigitrust/confido/pull/16), based on the
+invocation API already merged into JAN and GENXT at `1eea69be`. Ownership is
+tracked in [JAN #14](https://github.com/jandigitrust/confido/issues/14).
+Replace this pin with the agreed integration revision after PR #16 lands; moving
+the branch does not change SDK builds. The adapter uses the shared native runtime
+introduced in [SDK PR #378](https://github.com/ga4gh/ga4gh-sdk/pull/378).
 The existing SDK loader supplies installation, capability negotiation, instances
 and calls in Rust and Python. There is no separate binding package.
 
@@ -62,7 +63,7 @@ rebuild and reinstall explicitly.
 ## Method contract
 
 Pass the exact bytes of upstream's
-[verification-input-v2 envelope](https://github.com/jandigitrust/confido/blob/17841fb644cd15823968fcb6c34af077bf443764/schemas/verification-input-v2.json).
+[verification-input-v2 envelope](https://github.com/jandigitrust/confido/blob/014c33b8b8b22ccca8886b513e215ea847ebd520/schemas/verification-input-v2.json).
 It has `schema_version: 2`, base64-encoded report, AMD chain, VCEK, reference and
 policy bytes, plus the caller's expected nonce and evaluation time. The evidence
 profile is `azure-snp-vtpm-ima/1`, wire version 1. The caller selects policy, trust
@@ -73,7 +74,7 @@ Confido owns bounded request decoding, policy/context validation, typed failures
 and support metadata; the extension maps these to the SDK ABI. The build script
 uses the same pinned backend as the runtime to generate its descriptor.
 Standalone calls use instance configuration `{}` and supply verification inputs
-per call. Service Info observers can instead use the local template below.
+per call. Service Info observers use the report-free local configuration below.
 
 The result is upstream's JSON `VerificationResult` unchanged: status, reason,
 checks, profile/version, evidence/policy/reference hashes, expected nonce,
@@ -133,21 +134,46 @@ certificate. This is our extension field, not a field defined by GA4GH. The
 Verifier core receives only the extracted evidence. The SDK knows neither this
 field name nor a TEE/vTPM model. Exact JSON bytes inside `attestation` are preserved.
 
-Configure the observer with `{"appraisal": <local verification-input-v2 template>}`.
-Only `inputs.report` is replaced with the service's evidence. All other inputs,
-policy, expected nonce and evaluation time come from this local template. It uses
-the same existing upstream format; configuration must not be adopted from the
-peer. To change policy or expected context, create a new instance/reader. The
-observer does not issue challenges or infer freshness from a published report.
-The template is decoded once by Confido when creating the instance. Malformed
-JSON/base64, unsupported envelope versions or invalid context therefore fail
-instance creation with the corresponding native status. Decoding does not approve
-the policy: policy validation and appraisal still occur when evidence is observed.
-The observer passes the exact extracted evidence bytes directly to Confido's
-borrowed API, alongside the decoded local material and context.
+Configure the observer with two independently selected local inputs:
+
+```json
+{
+  "appraisal": {
+    "verifier": {
+      "schema_version": 1,
+      "inputs": {"amd_chain": "BASE64", "vcek": "BASE64", "reference": "BASE64"},
+      "policy": "BASE64"
+    },
+    "context": {"expected_nonce_base64": "BASE64_32_BYTES", "evaluation_unix_seconds": 1750000000}
+  }
+}
+```
+
+`appraisal.verifier` is Confido's
+[`verifier-configuration-v1`](https://github.com/jandigitrust/confido/blob/014c33b8b8b22ccca8886b513e215ea847ebd520/schemas/verifier-configuration-v1.json):
+policy and material without a report or expected context. `appraisal.context`
+uses Confido's explicit nonce/time wire decoder. The adapter owns only this outer
+composition; Confido decodes and validates the two inputs at instance creation.
+`PreparedVerifier` retains policy/material, and each observation supplies the
+exact extracted evidence plus the locally selected context to its `verify` call.
+Malformed configuration, invalid policy or context, and unsupported versions
+fail instance creation with the corresponding native status. Creation does not
+approve the provenance of policy/material or appraise any service evidence.
+
+To change policy or expected context, create a new instance/reader. The generic
+observer hook has no per-request challenge channel: this configuration does not
+issue challenges, update evaluation time or establish freshness. Do not adopt
+policy/material or expected context from the peer response.
+
+Migration: the previous experimental `{"appraisal": <verification-input-v2>}`
+template is no longer accepted. Split its local material/policy into
+`appraisal.verifier`, move its context to `appraisal.context`, and remove its
+report. Standalone `appraise` continues accepting invocation-v2 unchanged.
+[`tests/observer-configuration.json`](tests/observer-configuration.json) is an
+executable synthetic example; its test keys/reference are not deployment inputs.
 
 With configuration `{}`, evidence is collected with `status: not_appraised`.
-An absent field yields `status: missing_evidence`. With a local template, `result`
+An absent field yields `status: missing_evidence`. With local appraisal configuration, `result`
 contains the upstream appraisal unchanged, or `status: appraisal_error` with the
 native `error_status` when appraisal cannot run. It never substitutes the
 service's identity, policy or context for local expectations.
@@ -159,7 +185,7 @@ loads a trusted configured observer. Python uses the same native instance:
 from ga4gh_sdk import Configuration, ServiceInfo
 
 resolved = manager.resolve("confido", capabilities={"ga4gh.service-info.observer": [1]})
-configuration = json.dumps({"appraisal": json.loads(Path("local-template.json").read_bytes())}).encode()
+configuration = Path("observer-configuration.json").read_bytes()
 observer = manager.create_instance(resolved, configuration)
 reader = ServiceInfo(Configuration("https://service.example/tes/v1/")).with_observers([observer])
 reader.get_service_info()
@@ -229,18 +255,36 @@ This follows the RATS separation between appraisal and the relying party's
 decision; the local result is not a signed transferable token.
 
 Run `make confido-extension`, then `make confido-python PYTHON=python` with a
-matching base SDK wheel installed. Tests install the real native provider in
-temporary registries and compare Rust/Python results for signed synthetic
-evidence, invalid signatures, disallowed measurements, wrong nonce, unsupported
-wire version and incomplete/malformed inputs. `tests/synthetic.json` uses
-synthetic ARK/ASK/VCEK and AK keys, an SNP report, a signed quote and an enrolled
-IMA reference; private keys are not included. It is not a captured hardware report
-or a real AMD trust anchor. These tests establish adapter behaviour, not a
-production attester or live TLS guarantee.
+matching base SDK wheel installed. Rust and Python install the same real native
+provider into temporary registries and compare two fixed backend-owned signed
+fixtures plus representative invocation/configuration failures. The adapter
+asserts complete result delegation, support metadata projection, typed-error to
+ABI mapping, local-input routing, exact evidence bytes, and retained handles.
+It does not mutate signatures, re-enrol references or repeat the Verifier's full
+decoder/policy/cryptographic scenario matrix.
 
-Confido owns the decoder/domain-validation regressions and its operational
-backend-error test. Adapter tests cover the mapping of typed backend categories
-to native statuses. Rust/Python loader tests use the same C fault fixture to
-assert `InvocationFailed`, status 3, explicit private payload access and safe
-default diagnostics. The deterministic production Verifier has no fault switch;
-these checks do not claim a natural backend outage from the signed fixture.
+Fixture provenance at the pinned backend revision:
+
+- `tests/synthetic.json` and `tests/negative.json` are unmodified copies of
+  Confido's `verifier/tests/fixtures/sdk-synthetic-request.json` and
+  `sdk-negative-request.json`.
+- `tests/observer-configuration.json` only composes Confido's
+  `sdk-prepared-configuration.json` and `sdk-expected-context.json` into the
+  adapter's outer `appraisal.verifier`/`appraisal.context` settings.
+
+Confido's [request regressions](https://github.com/jandigitrust/confido/blob/014c33b8b8b22ccca8886b513e215ea847ebd520/verifier/src/request/tests.rs),
+[appraisal tests](https://github.com/jandigitrust/confido/blob/014c33b8b8b22ccca8886b513e215ea847ebd520/verifier/src/verify/tests.rs)
+and [prepared API tests](https://github.com/jandigitrust/confido/blob/014c33b8b8b22ccca8886b513e215ea847ebd520/verifier/src/prepared/tests.rs)
+own the domain-validation matrix. These fixtures use synthetic ARK/ASK/VCEK and
+AK keys, an SNP report, a signed quote and an enrolled IMA reference; private keys
+are not included. They are not captured hardware reports or real AMD trust
+anchors. Fixture tests establish adapter behaviour, not a production attester or
+live TLS guarantee. Test/CI execution evidence must be recorded separately from
+source links when judging [#72](https://github.com/ga4gh/ga4gh-sdk/issues/72).
+
+Generic host cache, budget, cancellation and artifact-lifecycle tests live in
+`lib/tests/serviceinfo_observers.rs` and use the shared opaque C fixture without
+linking Confido. Rust/Python loader tests use that fixture's technical-failure
+status to assert `InvocationFailed`, status 3, explicit private payload access and
+safe default diagnostics. Confido owns its operational backend-error regression;
+the deterministic production Verifier has no fault switch.
