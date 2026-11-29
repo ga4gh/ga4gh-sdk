@@ -97,7 +97,13 @@ async fn raw_evidence_appraisal_and_files_belong_to_the_configured_service() {
             0o600
         );
     }
-    assert!(!format!("{record:?}").contains("certificate"));
+    assert_eq!(
+        format!("{record:?}"),
+        format!(
+        "ExtensionRecord {{ provider: \"confido\", response_sha256: \"{}\", failed: false, .. }}",
+        confido_core::sha256(raw.as_bytes())
+    )
+    );
     assert!(Arc::ptr_eq(&record, &clone.extension_records()[0]));
     let other = server
         .mock("GET", "/another-service-info")

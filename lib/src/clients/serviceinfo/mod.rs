@@ -40,13 +40,14 @@ impl ServiceInfo {
     /// Other capabilities are ignored; incompatible observer revisions fail.
     /// Calls are advisory: failures are stored in [`Self::extension_records`],
     /// and do not authorise or block subsequent service traffic.
-    /// At most 16 distinct endpoints can be observed concurrently; another distinct
-    /// endpoint fails with an I/O `WouldBlock` error before fetching.
+    /// At most 16 reads can be observed concurrently; another read fails with
+    /// an I/O `WouldBlock` error before fetching.
     pub fn with_observers(
         mut self,
         instances: Vec<crate::utils::extension::ExtensionInstance>,
     ) -> crate::Result<Self> {
-        self.observers = Some(std::sync::Arc::new(observer::Observers::new(instances)?));
+        let observers = observer::Observers::new(instances)?;
+        self.observers = (!observers.is_empty()).then(|| std::sync::Arc::new(observers));
         Ok(self)
     }
 
@@ -343,5 +344,15 @@ mod tests {
             let client = ServiceInfo::new(&Configuration::new(base)).unwrap();
             assert_eq!(client.get().await.unwrap().name, "Example TES");
         }
+    }
+
+    #[test]
+    fn empty_observers_do_not_enable_observation_admission() {
+        let config = Configuration::new("https://service.example/".parse().unwrap());
+        let reader = ServiceInfo::new(&config)
+            .unwrap()
+            .with_observers(vec![])
+            .unwrap();
+        assert!(reader.observers.is_none());
     }
 }

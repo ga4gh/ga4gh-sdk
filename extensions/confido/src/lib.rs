@@ -13,6 +13,7 @@ const OBSERVER: &[u8] = b"ga4gh.service-info.observer";
 const INVALID_INPUT: i32 = 1;
 const UNSUPPORTED_OPERATION: i32 = 2;
 const VERIFIER_FAILURE: i32 = 3;
+const UNSUPPORTED_PROFILE: i32 = 4;
 
 // This is Confido's existing verification-input-v2 envelope, not a second model
 // of Evidence. Its crate exposes the verification function but not this decoder.
@@ -75,9 +76,23 @@ fn on_response(configuration: &Configuration, response: &[u8]) -> Result<Vec<u8>
 }
 
 fn appraise(bytes: &[u8]) -> Result<Vec<u8>, i32> {
+    appraise_with(bytes, confido_core::verify)
+}
+
+// A private dependency seam lets tests exercise operational failures without
+// adding test switches to configuration or replacing real appraisal fixtures.
+fn appraise_with(
+    bytes: &[u8],
+    verify: impl FnOnce(
+        confido_core::VerificationInput<'_>,
+        &[u8],
+        &confido_core::VerificationContext,
+    )
+        -> Result<confido_core::VerificationResult, confido_core::VerificationError>,
+) -> Result<Vec<u8>, i32> {
     let input: Input = serde_json::from_slice(bytes).map_err(|_| INVALID_INPUT)?;
     if input.schema_version != 2 {
-        return Err(INVALID_INPUT);
+        return Err(UNSUPPORTED_PROFILE);
     }
     let decode = |value: &str| STANDARD.decode(value).map_err(|_| INVALID_INPUT);
     let (report, chain, vcek, reference, policy) = (
@@ -103,8 +118,13 @@ fn appraise(bytes: &[u8]) -> Result<Vec<u8>, i32> {
     }
     let selected_policy: confido_core::VerifierPolicy =
         serde_json::from_slice(&policy).map_err(|_| INVALID_INPUT)?;
+    if selected_policy.schema_version != 2
+        || selected_policy.profile != confido_core::protocol::PROFILE
+    {
+        return Err(UNSUPPORTED_PROFILE);
+    }
     selected_policy.validate().map_err(|_| INVALID_INPUT)?;
-    let result = confido_core::verify(
+    let result = verify(
         confido_core::VerificationInput {
             report_json: &report,
             amd_chain_pem: &chain,
@@ -252,4 +272,23 @@ static API: abi::ApiV1 = abi::ApiV1 {
 #[no_mangle]
 pub extern "C" fn ga4gh_extension_get_api_v1() -> *const abi::ApiV1 {
     &API
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn operational_verifier_failure_is_not_malformed_input_or_an_appraisal() {
+        let mut invoked = false;
+        let result = appraise_with(include_bytes!("../tests/synthetic.json"), |_, _, _| {
+            invoked = true;
+            Err(confido_core::VerificationError(
+                "PRIVATE_BACKEND_FAILURE".into(),
+            ))
+        });
+        assert!(invoked);
+        assert_eq!(result, Err(VERIFIER_FAILURE));
+        assert!(!format!("{result:?}").contains("PRIVATE_BACKEND_FAILURE"));
+    }
 }

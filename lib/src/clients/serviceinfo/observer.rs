@@ -21,6 +21,7 @@ pub const OBSERVER_CAPABILITY: &str = "ga4gh.service-info.observer";
 // opaque appraisal output. Keep that transport overhead bounded separately.
 const MAX_REPLY: usize = 64 << 20;
 const MAX_ENDPOINTS: usize = 16;
+const MAX_IN_FLIGHT: usize = 16;
 const MAX_RETAINED_BYTES: usize = 64 << 20;
 
 /// An opaque UTF-8 artifact retained in memory and in a private temporary file.
@@ -172,12 +173,15 @@ impl Observers {
             state: Mutex::new(State::default()),
         })
     }
+    pub(super) fn is_empty(&self) -> bool {
+        self.instances.is_empty()
+    }
     pub(super) fn begin(self: &Arc<Self>, endpoint: String) -> crate::Result<Observation> {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        if !state.active.contains_key(&endpoint) && state.active.len() >= MAX_ENDPOINTS {
+        if state.active.values().map(|p| p.in_flight).sum::<usize>() >= MAX_IN_FLIGHT {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::WouldBlock,
-                "Too many distinct Service Info observations in flight",
+                "Too many Service Info observations in flight",
             )
             .into());
         }
@@ -323,18 +327,33 @@ mod tests {
     }
 
     #[test]
-    fn distinct_pending_endpoints_are_bounded_and_drop_releases_capacity() {
-        let observers = Arc::new(Observers::new(vec![]).unwrap());
-        let mut pending: Vec<_> = (0..MAX_ENDPOINTS)
-            .map(|n| observers.begin(n.to_string()).unwrap())
-            .collect();
-        assert!(observers.begin("overflow".into()).is_err());
-        let overlapping = observers.begin("0".into()).unwrap();
-        pending.pop();
-        let admitted = observers.begin("overflow".into()).unwrap();
-        drop(pending);
-        drop(overlapping);
-        drop(admitted);
-        assert!(observers.state.lock().unwrap().active.is_empty());
+    fn pending_reads_are_bounded_even_for_one_endpoint_and_drop_releases_capacity() {
+        for same_endpoint in [true, false] {
+            let observers = Arc::new(Observers::new(vec![]).unwrap());
+            let mut pending: Vec<_> = (0..MAX_IN_FLIGHT)
+                .map(|n| {
+                    observers
+                        .begin(if same_endpoint {
+                            "same".into()
+                        } else {
+                            n.to_string()
+                        })
+                        .unwrap()
+                })
+                .collect();
+            assert!(observers.begin("overflow".into()).is_err());
+            assert!(observers
+                .begin(if same_endpoint {
+                    "same".into()
+                } else {
+                    "0".into()
+                })
+                .is_err());
+            pending.pop();
+            let admitted = observers.begin("overflow".into()).unwrap();
+            drop(pending);
+            drop(admitted);
+            assert!(observers.state.lock().unwrap().active.is_empty());
+        }
     }
 }

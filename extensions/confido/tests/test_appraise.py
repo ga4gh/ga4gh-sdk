@@ -79,6 +79,11 @@ class ConfidoIntegration(unittest.TestCase):
                 manager.resolve("confido", capabilities={CAPABILITY: [2]})
 
             def check(case):
+                if "error_status" in case:
+                    with self.assertRaises(ExtensionError) as error:
+                        instance.invoke(CAPABILITY, "appraise", base64.b64decode(case["input"]))
+                    self.assertEqual(error.exception.status, case["error_status"])
+                    return
                 result = json.loads(instance.invoke(CAPABILITY, "appraise",
                     base64.b64decode(case["input"]), max_output_bytes=1 << 20))
                 self.assertEqual(result, case["result"])

@@ -78,6 +78,7 @@ It is separate from an extension invocation failure:
 | 1 | Invalid input envelope, policy, context or size |
 | 2 | Unsupported operation/capability revision |
 | 3 | Technical provider failure |
+| 4 | Unsupported policy profile or envelope/policy schema version |
 
 The SDK exposes these as `ExtensionError.status`; default errors contain no input
 or backend error strings. Raw result JSON can contain evidence-derived details:
@@ -173,8 +174,8 @@ A provider exceeding the remaining per-endpoint budget produces an observer
 failure instead of retained output. This encoded-size budget does not bound
 allocator overhead, transient native/parsing work, or records retained by callers.
 Evicted files are removed unless a caller still owns the record. Failed or cancelled
-HTTP fetches do not evict records or leave empty entries. At most 16 distinct
-endpoints may have observations in flight; additional distinct requests fail with
+HTTP fetches do not evict records or leave empty entries. At most 16 reads
+may have observations in flight, including reads to the same endpoint; further reads fail with
 `WouldBlock` before HTTP I/O. Overlapping requests to the same endpoint share one
 pending marker, retained until all finish to prevent stale publication.
 The discovery timeout covers HTTP I/O;

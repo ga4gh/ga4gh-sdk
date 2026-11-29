@@ -134,12 +134,20 @@ async fn one_registered_method_calls_confido_from_the_existing_sdk_api() {
         input.as_object_mut().unwrap().remove("context");
     });
     assert_eq!(method.call(&missing_context).unwrap_err().status, Some(1));
-    for invalid in [
+    for unsupported in [
         changed(|i| {
-            part(&mut i["policy"], "profile", |profile| {
-                *profile = json!("unsupported/99")
+            part(&mut i["policy"], "profile", |p| {
+                *p = json!("unsupported/99")
             })
         }),
+        changed(|i| part(&mut i["policy"], "schema_version", |v| *v = json!(99))),
+        changed(|i| i["schema_version"] = json!(99)),
+    ] {
+        let error = method.call(&unsupported).unwrap_err();
+        assert_eq!(error.status, Some(4));
+        parity.push(json!({"input": STANDARD.encode(unsupported), "error_status":4}));
+    }
+    for invalid in [
         changed(|i| i["policy"] = json!(STANDARD.encode(b"PRIVATE_BAD_POLICY"))),
         changed(|i| i["context"]["evaluation_unix_seconds"] = json!(-1)),
         changed(|i| {
