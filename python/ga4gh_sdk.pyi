@@ -220,7 +220,7 @@ class ServiceInfo:
             A new reader sharing observation records with its clones.
 
         Raises:
-            ValueError: An observer uses an unsupported interface revision.
+            ValueError: More than 16 observers or an unsupported interface revision.
         """
     def extension_records(self) -> list[dict]:
         """Returns the latest opaque observer results and artifact metadata.

@@ -371,3 +371,55 @@ async fn opaque_results_preserve_large_integer_and_decimal_tokens() {
     assert_eq!(records[0].artifacts[0].content(), raw);
     response.assert_async().await;
 }
+
+#[tokio::test]
+async fn observer_attachment_is_bounded_even_for_empty_invocation_errors() {
+    let mut server = mockito::Server::new_async().await;
+    let response = server
+        .mock("GET", "/service-info")
+        .with_body("{}")
+        .expect(1)
+        .create_async()
+        .await;
+    let (_directory, manager, _reader) = reader(&server.url()).await;
+    let resolved = manager
+        .resolve(
+            "service-info-echo",
+            None,
+            None,
+            &[(OBSERVER_CAPABILITY.into(), vec![1])].into(),
+        )
+        .unwrap();
+    let observer = unsafe { manager.create_instance(&resolved, b"empty-error") }.unwrap();
+    let config = Configuration::new(server.url().parse().unwrap());
+    let client = ServiceInfo::new(&config)
+        .unwrap()
+        .with_observers(vec![observer.clone(); 16])
+        .unwrap();
+    client.get_raw().await.unwrap();
+    let records = client.extension_records();
+    assert_eq!(records.len(), 16);
+    for record in records {
+        let error = record
+            .error
+            .as_ref()
+            .unwrap()
+            .downcast_ref::<ga4gh_sdk::utils::extension::ExtensionError>()
+            .unwrap();
+        assert_eq!(error.status, Some(3));
+        assert!(error.private_payload().is_empty());
+        assert!(record.result.is_none());
+        assert!(record.artifacts.is_empty());
+    }
+    let error = ServiceInfo::new(&config)
+        .unwrap()
+        .with_observers(vec![observer; 17])
+        .err()
+        .unwrap();
+    assert_eq!(
+        error.downcast_ref::<std::io::Error>().unwrap().kind(),
+        std::io::ErrorKind::InvalidInput
+    );
+    assert!(error.to_string().contains("maximum 16"));
+    response.assert_async().await; // Excess attachment failed before any HTTP work.
+}

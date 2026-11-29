@@ -38,6 +38,7 @@ impl ServiceInfo {
     /// Attaches explicitly initialised native observers to this reader.
     /// Observers receive each raw response in `on_response`, outside the manager.
     /// Other capabilities are ignored; incompatible observer revisions fail.
+    /// At most 16 matching observer instances may be attached.
     /// Calls are advisory: failures are stored in [`Self::extension_records`],
     /// and do not authorise or block subsequent service traffic.
     /// At most 16 reads can be observed concurrently; another read fails with

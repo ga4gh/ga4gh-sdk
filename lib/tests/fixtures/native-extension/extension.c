@@ -143,6 +143,10 @@ static int32_t invoke(
 #ifdef OBSERVER_ECHO_FIXTURE
     if (bytes_equal(capability, "ga4gh.service-info.observer") && revision == 1 &&
         bytes_equal(operation, "on_response")) {
+        Ga4ghBytes config = {instance->configuration, instance->configuration_len};
+        if (bytes_equal(config, "empty-error")) {
+            return 3;
+        }
         static const char before[] = "{\"result\":";
         static const char middle[] = ",\"artifacts\":[{\"name\":\"raw\",\"media_type\":\"application/json\",\"content\":\"";
         static const char after[] = "\"}]}";

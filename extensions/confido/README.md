@@ -121,7 +121,7 @@ print(result["status"])
 
 ## Observe Service Info
 
-Attach explicitly initialised observer instances with `ServiceInfo::with_observers`
+Attach at most 16 explicitly initialised observer instances with `ServiceInfo::with_observers`
 in Rust or `ServiceInfo.with_observers` in Python. Instances can be selected using
 `ExtensionManager::from_configuration` in Rust. `required: true` enforces instance
 initialisation; interpreting appraisal results remains the application's job.
@@ -242,7 +242,7 @@ This interface does not claim to time out or terminate native execution.
 The generic hook contract is raw UTF-8 response bytes in and JSON
 `{"result": <opaque JSON>, "artifacts": [{"name": "label", "media_type": "application/json", "content": "UTF-8 text"}]}`
 out. `artifacts` defaults to empty. The host bounds replies to 64 MiB and 16
-artifacts, performs native work and file I/O off the async executor, and stores
+artifacts (counted during decoding), performs native work and file I/O off the async executor, and stores
 invocation/protocol/storage failures separately from opaque appraisal results.
 
 ## Scope and checks

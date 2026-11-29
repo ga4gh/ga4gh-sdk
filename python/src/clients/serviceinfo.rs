@@ -44,7 +44,7 @@ impl PyServiceInfo {
     ///     A new reader sharing observation records with its clones.
     ///
     /// Raises:
-    ///     ValueError: An observer uses an unsupported interface revision.
+    ///     ValueError: More than 16 observers or an unsupported interface revision.
     fn with_observers(
         &self,
         py: Python<'_>,

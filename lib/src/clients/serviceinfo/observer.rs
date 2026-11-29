@@ -21,6 +21,8 @@ pub const OBSERVER_CAPABILITY: &str = "ga4gh.service-info.observer";
 // opaque appraisal output. Keep that transport overhead bounded separately.
 const MAX_REPLY: usize = 64 << 20;
 const MAX_ENDPOINTS: usize = 16;
+const MAX_OBSERVERS: usize = 16;
+const MAX_ARTIFACTS: usize = 16;
 const MAX_IN_FLIGHT: usize = 16;
 const MAX_RETAINED_BYTES: usize = 64 << 20;
 
@@ -78,7 +80,7 @@ impl fmt::Debug for ExtensionRecord {
 #[serde(deny_unknown_fields)]
 struct Reply {
     result: Box<RawValue>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_artifacts")]
     artifacts: Vec<Artifact>,
 }
 #[derive(Deserialize)]
@@ -87,6 +89,39 @@ struct Artifact {
     name: String,
     media_type: String,
     content: String,
+}
+
+// Reject a seventeenth element before deserializing it or allocating its strings.
+fn deserialize_artifacts<'de, D: serde::Deserializer<'de>>(
+    decoder: D,
+) -> Result<Vec<Artifact>, D::Error> {
+    use serde::de::{DeserializeSeed, Error, SeqAccess, Visitor};
+    struct Artifacts;
+    struct RejectExtra;
+    impl<'de> DeserializeSeed<'de> for RejectExtra {
+        type Value = ();
+        fn deserialize<D: serde::Deserializer<'de>>(self, _: D) -> Result<(), D::Error> {
+            Err(D::Error::custom("Too many Service Info observer artifacts"))
+        }
+    }
+    impl<'de> Visitor<'de> for Artifacts {
+        type Value = Vec<Artifact>;
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("at most 16 Service Info observer artifacts")
+        }
+        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+            let mut artifacts = Vec::new();
+            while artifacts.len() < MAX_ARTIFACTS {
+                match seq.next_element()? {
+                    Some(artifact) => artifacts.push(artifact),
+                    None => return Ok(artifacts),
+                }
+            }
+            seq.next_element_seed(RejectExtra)?;
+            Ok(artifacts)
+        }
+    }
+    decoder.deserialize_seq(Artifacts)
 }
 
 fn observe(
@@ -108,13 +143,6 @@ fn observe(
             "Invalid Service Info observer reply",
         )
     })?;
-    if reply.artifacts.len() > 16 {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidData,
-            "Too many Service Info observer artifacts",
-        )
-        .into());
-    }
     let mut artifacts = Vec::new();
     for artifact in reply.artifacts {
         let mut file = tempfile::Builder::new()
@@ -154,24 +182,29 @@ struct EndpointRecords {
 }
 impl Observers {
     pub(super) fn new(instances: Vec<ExtensionInstance>) -> crate::Result<Self> {
-        for instance in &instances {
-            if instance
-                .capabilities()
-                .get(OBSERVER_CAPABILITY)
-                .is_some_and(|revision| *revision != 1)
-            {
+        let mut observers = Vec::new();
+        for instance in instances {
+            let Some(revision) = instance.capabilities().get(OBSERVER_CAPABILITY) else {
+                continue;
+            };
+            if *revision != 1 {
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::InvalidInput,
                     "Unsupported Service Info observer revision",
                 )
                 .into());
             }
+            if observers.len() == MAX_OBSERVERS {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "Too many Service Info observers (maximum 16)",
+                )
+                .into());
+            }
+            observers.push(instance);
         }
         Ok(Self {
-            instances: instances
-                .into_iter()
-                .filter(|i| i.capabilities().contains_key(OBSERVER_CAPABILITY))
-                .collect(),
+            instances: observers,
             next: AtomicU64::new(1),
             state: Mutex::new(State::default()),
             work: Arc::new(tokio::sync::Semaphore::new(1)),
@@ -329,6 +362,41 @@ impl Drop for Observation {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn artifact_count_is_checked_before_decoding_an_excess_element() {
+        let artifact =
+            serde_json::json!({"name":"opaque", "media_type":"text/plain", "content":"x"});
+        let decode = |artifacts: Vec<serde_json::Value>| {
+            serde_json::from_slice::<Reply>(
+                &serde_json::to_vec(&serde_json::json!({
+                    "result":null, "artifacts":artifacts
+                }))
+                .unwrap(),
+            )
+        };
+        for count in [0, MAX_ARTIFACTS] {
+            assert_eq!(
+                decode(vec![artifact.clone(); count])
+                    .unwrap()
+                    .artifacts
+                    .len(),
+                count
+            );
+        }
+        // A null artifact would otherwise fail its own model decoder. The count
+        // error proves that the host never asks it to decode an excess item.
+        let mut artifacts = vec![artifact; MAX_ARTIFACTS];
+        artifacts.push(serde_json::Value::Null);
+        let error = decode(artifacts).err().unwrap();
+        assert!(error
+            .to_string()
+            .contains("Too many Service Info observer artifacts"));
+        assert!(serde_json::from_str::<Reply>(r#"{"result":null}"#)
+            .unwrap()
+            .artifacts
+            .is_empty());
+    }
 
     #[tokio::test]
     async fn cancelled_newer_fetch_still_prevents_older_publication() {

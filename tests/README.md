@@ -428,7 +428,7 @@ attestation fixtures and verdict tests stay in Confido. Adapter tests cover dele
 local-input routing, exact embedded evidence and observer states. Confido owns
 the exhaustive cryptographic, policy and decoder matrix.
 
-Generic cache, cancellation, budget, raw JSON number and temporary-file regressions run
+Generic cache, observer/artifact counts, cancellation, budget, raw JSON number and temporary-file regressions run
 in the default workspace suite (`lib/tests/serviceinfo_observers.rs`) using the
 shared opaque C provider, independently of Confido. Python also exercises the
 real adapter's discovery hook. See the

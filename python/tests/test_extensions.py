@@ -241,6 +241,12 @@ manager.enable("python-observer-raw")
 capability = "ga4gh.service-info.observer"
 resolved = manager.resolve("python-observer-raw", capabilities={capability:[1]})
 observer = manager.create_instance(resolved, b"{}")
+try:
+    ServiceInfo(Configuration(endpoint)).with_observers([observer] * 17)
+except ValueError as error:
+    assert "maximum 16" in str(error)
+else:
+    raise AssertionError("Excess observer instances were accepted")
 reader = ServiceInfo(Configuration(endpoint)).with_observers([observer])
 reader.get_service_info()
 record, = reader.extension_records()
