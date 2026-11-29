@@ -61,8 +61,12 @@ lint: fmt-check clippy ## Check formatting and run Clippy
 
 check: lint build test ## Run the standard checks from AGENTS.md
 
+.PHONY: extension-package-tests
+extension-package-tests: ## Test shared native extension packaging without building providers
+	python3 -B -m unittest discover -s utils -p 'test_extension_package.py'
+
 .PHONY: workflow-extension
-workflow-extension: ## Package and test the workflow provider independently of the CLI
+workflow-extension: extension-package-tests ## Package and test the workflow provider independently of the CLI
 	python3 -B -m unittest discover -s extensions/workflow -p 'test_package.py'
 	$(CARGO) fmt --manifest-path extensions/workflow/Cargo.toml --all --check
 	CARGO_TARGET_DIR=$(abspath target) $(CARGO) clippy --locked --manifest-path extensions/workflow/Cargo.toml --workspace --all-targets -- -D warnings

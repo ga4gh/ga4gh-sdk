@@ -274,6 +274,82 @@ and artifact paths belong to the caller. `install`, `list`, `select`, `enable`,
 `current`, and `requested` provide classified failures. Its `private_payload`
 contains plugin error bytes and may contain secrets; default diagnostics omit it.
 
+## Package a native provider
+
+The repository authoring helper [`utils/extension_package.py`](../utils/extension_package.py)
+builds a selected provider and prepares its native library, README and v1
+installation manifest. It uses Python's standard library and Cargo; it is not a
+runtime dependency of the Rust/Python SDK or Extension Manager. The maintained
+`extensions/workflow/package.py` entry point delegates to this helper and keeps
+its existing destination and `--debug` options. Workflow prints the destination
+in the supplied relative/absolute form; the shared CLI also supports the
+resolved-output convention used by the Confido wrapper.
+
+Another provider can import the helper from an SDK checkout:
+
+```python
+from pathlib import Path
+import sys
+
+sdk_checkout = Path("/path/to/ga4gh-sdk")
+sys.path.insert(0, str(sdk_checkout / "utils"))
+from extension_package import package_native_extension
+
+manifest = package_native_extension(
+    project_dir=Path("/path/to/example-provider"),
+    cargo_package="example-provider",
+    library_target="example_provider",
+    destination=Path("target/example-package"),
+    debug=True,
+)
+```
+
+`project_dir` must contain the provider's `Cargo.toml`. The helper runs literal
+`cargo build --locked --package NAME --lib`, using release mode unless
+`debug=True`. Cargo inherits its environment, including `CARGO_TARGET_DIR` and
+configured build targets. Output locations never become shell commands. The
+destination is relative to the caller's working directory; the README defaults
+to the project's `README.md`, or can be selected with `readme=...` relative to
+the project (an absolute path also works).
+
+The helper matches Cargo's compiler artifact by project manifest, library target
+and `cdylib` type, then matches its descriptor by package identity. The provider's
+trusted build script must write a valid v1 descriptor as `descriptor.json` in its
+Cargo `OUT_DIR`. Missing or ambiguous artifacts fail rather than selecting
+another target/dependency. The helper supplies packaging fields; the Rust
+manager remains authoritative for semantic manifest compatibility and native
+API checks. Packaging itself does not certify that a provider can be loaded.
+
+Packaging copies the library while calculating SHA-512, gives it a
+digest-qualified filename and writes a relative manifest path. It stages files
+on the destination filesystem and replaces the manifest after its referenced
+library is ready. A failed build or interrupted publication leaves the previous
+manifest and library available. Old digest-qualified artifacts remain for
+existing users; cleanup belongs to a separate lifecycle operation. Packaging
+does not load the native library. Installation, compatibility checks, enabling
+and native execution continue to belong to the manager/caller.
+
+The current SDK installation limit is 512 MiB per library; packaging checks
+both the initial file size and the bytes streamed before switching the manifest.
+
+The caller owns build scheduling. Keep build inputs/outputs stable and use a
+dedicated `CARGO_TARGET_DIR` and destination for an invocation, or serialize
+builds and packaging externally. This helper does not coordinate concurrent
+writers to Cargo's mutable outputs or decide which package version should win.
+The manifest replacement selects the completed package; intentionally publishing
+an older build is allowed.
+
+The atomic selection covers the manifest and its already prepared library.
+`README.md` is a convenience copy written before that commit point and may have
+been updated if manifest replacement subsequently fails. There is no atomic
+transaction over all directory entries. Use a fresh destination per build and
+retain those directories when complete, version-specific documentation snapshots
+are required. This preserves the existing wrappers' publication behavior.
+
+Run `make extension-package-tests` for shared publication and Cargo-selection
+regressions. Provider-specific wrapper tests check only provider selection;
+`make workflow-extension` also packages and exercises the actual native provider.
+
 ## Plugin ABI and migration
 
 The [small ABI crate](../extension-abi/src/lib.rs) and matching

@@ -1,54 +1,35 @@
-import hashlib
-import json
-import os
+"""The provider wrapper selects workflow; shared packaging tests live in utils."""
+
 from pathlib import Path
-import sys
+import runpy
+import subprocess
 import tempfile
+import sys
 import unittest
 from unittest.mock import patch
 
-from package import main, publish
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "utils"))
 
 
-class PackageTest(unittest.TestCase):
-    def test_destination_and_cargo_environment_do_not_enter_build_command(self):
-        destination = 'output directory; not a command'
-        for options, profile in [(['--debug'], []), ([], ['--release'])]:
-            with self.subTest(options=options), \
-                    patch.dict(os.environ, {'CARGO': 'other-build-tool'}), \
-                    patch.object(sys, 'argv', ['package.py', destination, *options]), \
-                    patch('package.subprocess.check_output', side_effect=OSError) as build:
-                with self.assertRaises(OSError):
-                    main()
-                build.assert_called_once_with([
-                    'cargo', 'build', '--locked', '--message-format=json-render-diagnostics', *profile,
-                ], cwd=Path(__file__).resolve().parent, text=True)
+class WorkflowPackageTest(unittest.TestCase):
+    def test_wrapper_selects_workflow(self):
+        script = Path(__file__).resolve().with_name("package.py")
+        with patch("extension_package.main") as main:
+            runpy.run_path(str(script), run_name="__main__")
+        self.assertEqual(main.call_args.kwargs["project_dir"], script.parent)
+        self.assertEqual(main.call_args.kwargs["cargo_package"], "ga4gh-workflow-extension")
+        self.assertEqual(main.call_args.kwargs["library_target"], "ga4gh_workflow_extension")
+        self.assertFalse(main.call_args.kwargs["resolve_destination"])
+        main.assert_called_once()
 
-    def test_interrupted_rebuild_preserves_published_artifact(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            artifact = root / 'workflow.so'
-            descriptor = root / 'descriptor.json'
-            readme = root / 'README.md'
-            destination = root / 'package'
-            descriptor.write_text('{}')
-            readme.write_text('Install the provider.')
-            artifact.write_bytes(b'first')
-            manifest = publish(destination, artifact, descriptor, readme)
-            previous = json.loads(manifest.read_text())
-            artifact.write_bytes(b'second')
-            replace = Path.replace
-
-            def interrupt(source, target):
-                if target == manifest:
-                    raise OSError('interrupted before manifest publication')
-                return replace(source, target)
-
-            with patch.object(Path, 'replace', interrupt), self.assertRaises(OSError):
-                publish(destination, artifact, descriptor, readme)
-            self.assertEqual(json.loads(manifest.read_text()), previous)
-            publish(destination, artifact, descriptor, readme)
-            current = json.loads(manifest.read_text())
-            for record, expected in [(previous, b'first'), (current, b'second')]:
-                self.assertEqual((destination / record['path']).read_bytes(), expected)
-                self.assertEqual(record['digest'], hashlib.sha512(expected).hexdigest())
+    def test_wrapper_imports_helper_from_outside_the_checkout(self):
+        script = Path(__file__).resolve().with_name("package.py")
+        with tempfile.TemporaryDirectory() as caller:
+            # Fixed repository script/current interpreter, isolated imports,
+            # literal help flag and no shell or external/service inputs.
+            result = subprocess.run(  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit
+                [sys.executable, "-I", "-S", str(script), "--help"], cwd=caller,
+                capture_output=True, text=True, shell=False, check=True,
+            )
+        self.assertIn("--debug", result.stdout)
+        self.assertIn("destination", result.stdout)
