@@ -61,7 +61,14 @@ let bytes = reply.encode().expect("serializable observation");
 
 `Reply` serializes the typed result directly; `Artifact` stores borrowed or owned
 text using `Cow<str>` (`&str.into()` borrows without allocating). The encoder
-omits an empty artifact list. Use the module's `CAPABILITY`, `REVISION` and
+omits an empty artifact list. Encoding follows serde_json conversions: non-finite
+Rust `f32`/`f64` values become JSON null. Providers that need rejection or another
+representation must validate their model or implement its serialization. This
+does not affect the decoder's preservation of already encoded JSON tokens or
+results serialized from `RawValue`. Neither `Reply` nor `Artifact` implements
+`Debug`; inspect potentially sensitive fields explicitly.
+
+Use the module's `CAPABILITY`, `REVISION` and
 `ON_RESPONSE` constants for descriptors, negotiation and dispatch. The
 [standalone native observer](../examples/native-observer/README.md) builds with
 this crate and the native runtime, without the full SDK or a Verifier.

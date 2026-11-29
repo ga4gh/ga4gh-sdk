@@ -116,3 +116,12 @@ fn artifact_limit_is_checked_before_decoding_the_excess_element() {
         1
     );
 }
+
+#[test]
+fn default_typed_float_encoding_documents_json_null_normalization() {
+    let reply = Reply {
+        result: [f64::NAN, f64::INFINITY, f64::NEG_INFINITY],
+        artifacts: vec![],
+    };
+    assert_eq!(reply.encode().unwrap(), br#"{"result":[null,null,null]}"#);
+}

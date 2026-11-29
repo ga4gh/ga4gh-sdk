@@ -15,8 +15,9 @@ pub const REVISION: u32 = 1;
 pub const ON_RESPONSE: &str = "on_response";
 
 /// Opaque text artifact. Providers can borrow strings via `Cow::Borrowed`;
-/// the bounded decoder returns owned strings.
-#[derive(Debug, Serialize, Deserialize)]
+/// the bounded decoder returns owned strings. Like `Reply`, this type does not
+/// implement `Debug`: all three fields may contain sensitive provider text.
+#[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Artifact<'a> {
     /// Provider-defined label, never a filesystem path.
@@ -44,8 +45,13 @@ pub struct Reply<'a, R> {
 impl<R: Serialize> Reply<'_, R> {
     /// Encode the envelope directly, without an intermediate JSON value tree.
     ///
-    /// Returns the underlying serialization error if the result cannot be
-    /// represented as JSON. The caller owns output-size policy and safe errors.
+    /// Uses serde_json conversions, including encoding non-finite `f32`/`f64`
+    /// values as JSON null. Providers needing stricter numeric semantics must
+    /// validate their typed result before encoding or supply a custom serializer.
+    /// An existing `RawValue` is emitted without numeric conversion.
+    ///
+    /// Returns serialization errors from the result or serde_json. The caller
+    /// owns output-size policy and safe errors.
     pub fn encode(&self) -> serde_json::Result<Vec<u8>> {
         serde_json::to_vec(self)
     }
