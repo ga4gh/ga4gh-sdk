@@ -59,12 +59,15 @@ impl ServiceInfo {
     }
 
     async fn read(&self, endpoint: &str) -> crate::Result<String> {
-        let sequence = self.observers.as_ref().map(|o| o.begin());
-        let body = fetch_raw(&self.transport, endpoint).await?;
-        if let (Some(observers), Some(sequence)) = (&self.observers, sequence) {
-            let observers = observers.clone();
-            let response = body.clone();
+        let observation = if let Some(observers) = &self.observers {
             let endpoint = self.transport.endpoint(endpoint)?.to_string();
+            Some((observers.clone(), observers.begin(&endpoint), endpoint))
+        } else {
+            None
+        };
+        let body = fetch_raw(&self.transport, endpoint).await?;
+        if let Some((observers, sequence, endpoint)) = observation {
+            let response = body.clone();
             tokio::task::spawn_blocking(move || {
                 observers.observe(sequence, endpoint, response.as_bytes())
             })

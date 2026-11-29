@@ -124,15 +124,17 @@ never become paths. Rust records retain those files until their last owner is
 dropped. Python paths live until the reader replaces or releases the record.
 Default record diagnostics exclude evidence and result contents.
 
-Missing evidence or observer failure replaces an older appraisal; an older
+Records for different endpoints are retained independently. Missing evidence or
+observer failure replaces an older appraisal for the same endpoint; an older
 overlapping request cannot overwrite a newer observation. HTTP failures retain
-previous records and their original timestamps. Records are advisory observations,
+previous records and their original timestamps, while still preventing an older
+in-flight request from publishing afterwards. Records are advisory observations,
 not cached permission to send traffic. Observers are opt-in on the `ServiceInfo`
 reader; TES/WES discovery and the CLI do not implicitly load extensions.
 
 The generic hook contract is raw UTF-8 response bytes in and JSON
 `{"result": <opaque JSON>, "artifacts": [{"name": "label", "media_type": "application/json", "content": "UTF-8 text"}]}`
-out. `artifacts` defaults to empty. The host bounds replies to 16 MiB and 16
+out. `artifacts` defaults to empty. The host bounds replies to 64 MiB and 16
 artifacts, performs native work and file I/O off the async executor, and stores
 invocation/protocol/storage failures separately from opaque appraisal results.
 

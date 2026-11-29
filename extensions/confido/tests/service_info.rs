@@ -99,6 +99,18 @@ async fn raw_evidence_appraisal_and_files_belong_to_the_configured_service() {
     }
     assert!(!format!("{record:?}").contains("certificate"));
     assert!(Arc::ptr_eq(&record, &clone.extension_records()[0]));
+    let other = server
+        .mock("GET", "/another-service-info")
+        .with_body(body(None))
+        .create_async()
+        .await;
+    client.get_at("another-service-info").await.unwrap();
+    {
+        let records = client.extension_records();
+        assert_eq!(records.len(), 2);
+        assert!(records.iter().any(|r| Arc::ptr_eq(r, &record)));
+    }
+    other.assert_async().await;
     response.assert_async().await;
     drop(response);
     let missing = server
@@ -149,7 +161,8 @@ async fn missing_policy_collects_evidence_and_invalid_inputs_do_not_become_trust
 }
 
 #[tokio::test]
-async fn older_response_cannot_restore_an_appraisal_after_newer_missing_evidence() {
+async fn older_response_cannot_replace_newer_missing_evidence_or_retained_records_after_http_error()
+{
     use std::{
         io::{Read, Write},
         net::{TcpListener, TcpStream},
@@ -163,47 +176,97 @@ async fn older_response_cannot_restore_an_appraisal_after_newer_missing_evidence
             header.push(byte[0]);
         }
     }
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let endpoint = format!("http://{}", listener.local_addr().unwrap());
-    let (entered, waiting) = tokio::sync::oneshot::channel();
-    let (release, resume) = std::sync::mpsc::channel();
-    let old = body(Some(&report()));
-    let new = body(None);
-    let server = std::thread::spawn(move || {
-        let (mut first, _) = listener.accept().unwrap();
-        request(&mut first);
-        entered.send(()).unwrap();
-        let (mut second, _) = listener.accept().unwrap();
-        request(&mut second);
-        write!(
-            second,
-            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-            new.len(),
-            new
-        )
-        .unwrap();
-        drop(second);
-        resume.recv().unwrap();
-        write!(
-            first,
-            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-            old.len(),
-            old
-        )
-        .unwrap();
-    });
-    let (_dir, _manager, client) = reader(&endpoint, Some(template())).await;
-    let older = client.clone();
-    let task = tokio::spawn(async move { older.get_raw().await.unwrap() });
-    waiting.await.unwrap();
-    client.get_raw().await.unwrap();
-    release.send(()).unwrap();
-    task.await.unwrap();
-    server.join().unwrap();
+    for new_status in [200, 503] {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        let (entered, waiting) = tokio::sync::oneshot::channel();
+        let (release, resume) = std::sync::mpsc::channel();
+        let old = body(Some(&report()));
+        let new = body(None);
+        let server = std::thread::spawn(move || {
+            let (mut baseline, _) = listener.accept().unwrap();
+            request(&mut baseline);
+            write!(
+                baseline,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                new.len(),
+                new
+            )
+            .unwrap();
+            drop(baseline);
+            let (mut first, _) = listener.accept().unwrap();
+            request(&mut first);
+            entered.send(()).unwrap();
+            let (mut second, _) = listener.accept().unwrap();
+            request(&mut second);
+            write!(
+                second,
+                "HTTP/1.1 {new_status} OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                new.len(),
+                new
+            )
+            .unwrap();
+            drop(second);
+            resume.recv().unwrap();
+            write!(
+                first,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                old.len(),
+                old
+            )
+            .unwrap();
+        });
+        let (_dir, _manager, client) = reader(&endpoint, Some(template())).await;
+        client.get_raw().await.unwrap();
+        let retained = client.extension_records().pop().unwrap();
+        let older = client.clone();
+        let task = tokio::spawn(async move { older.get_raw().await.unwrap() });
+        waiting.await.unwrap();
+        let latest = client.get_raw().await;
+        if new_status == 200 {
+            latest.unwrap();
+        } else {
+            assert!(latest.is_err());
+        }
+        release.send(()).unwrap();
+        task.await.unwrap();
+        server.join().unwrap();
+        let record = client.extension_records().pop().unwrap();
+        assert_eq!(
+            record.result.as_ref().unwrap()["status"],
+            "missing_evidence"
+        );
+        assert!(record.artifacts.is_empty());
+        if new_status == 503 {
+            assert!(Arc::ptr_eq(&retained, &record));
+        }
+    }
+}
+
+#[tokio::test]
+async fn near_body_limit_evidence_survives_json_string_transport_expansion() {
+    let mut server = mockito::Server::new_async().await;
+    let evidence =
+        serde_json::to_string(&json!({"value":"\\".repeat((8 << 20) / 2 - 16)})).unwrap();
+    let raw = format!("{{\"attestation\":{evidence}}}");
+    assert!(raw.len() <= 8 << 20);
+    let reply = serde_json::to_vec(&json!({"result":{"status":"not_appraised"},
+        "artifacts":[{"name":"evidence","media_type":"application/json","content":evidence}]}))
+    .unwrap();
+    assert!(reply.len() > 16 << 20); // reproduces the former native-reply bound
+    let response = server
+        .mock("GET", "/service-info")
+        .with_body(raw.clone())
+        .create_async()
+        .await;
+    let (_dir, _manager, client) = reader(&server.url(), None).await;
+    assert_eq!(client.get_raw().await.unwrap(), raw);
     let record = client.extension_records().pop().unwrap();
+    assert!(record.error.is_none());
+    assert_eq!(record.artifacts[0].content(), evidence);
     assert_eq!(
-        record.result.as_ref().unwrap()["status"],
-        "missing_evidence"
+        fs::read_to_string(record.artifacts[0].path()).unwrap(),
+        evidence
     );
-    assert!(record.artifacts.is_empty());
+    response.assert_async().await;
 }

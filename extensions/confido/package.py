@@ -14,12 +14,19 @@ def main():
     parser.add_argument("--debug", action="store_true")
     args = parser.parse_args()
     package = Path(__file__).resolve().parent
-    command = ["cargo", "build", "--locked", "-p", "ga4gh-confido-extension", "--message-format=json-render-diagnostics"]
-    if not args.debug:
-        command.append("--release")
     # argv contains only literal build flags; destination and service data never
     # enter the command. No shell interprets metacharacters.
-    messages = [json.loads(line) for line in subprocess.check_output(command, cwd=package, text=True, shell=False).splitlines()]
+    if args.debug:
+        output = subprocess.check_output(
+            ["cargo", "build", "--locked", "-p", "ga4gh-confido-extension", "--message-format=json-render-diagnostics"],
+            cwd=package, text=True, shell=False,
+        )
+    else:
+        output = subprocess.check_output(
+            ["cargo", "build", "--locked", "-p", "ga4gh-confido-extension", "--release", "--message-format=json-render-diagnostics"],
+            cwd=package, text=True, shell=False,
+        )
+    messages = [json.loads(line) for line in output.splitlines()]
     build = next(m for m in messages if m["reason"] == "compiler-artifact" and m["target"]["name"] == "ga4gh_confido_extension")
     artifact = next(Path(p) for p in build["filenames"] if Path(p).suffix in {".so", ".dylib", ".dll"})
     descriptor = next(Path(m["out_dir"]) / "descriptor.json" for m in messages

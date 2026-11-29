@@ -4,6 +4,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
+    collections::BTreeMap,
     fmt,
     io::Write,
     path::Path,
@@ -16,7 +17,9 @@ use std::{
 
 /// Raw Service Info observer interface supported by this host.
 pub const OBSERVER_CAPABILITY: &str = "ga4gh.service-info.observer";
-const MAX_REPLY: usize = 16 << 20;
+// An 8 MiB response may grow when embedded as a JSON string, with additional
+// opaque appraisal output. Keep that transport overhead bounded separately.
+const MAX_REPLY: usize = 64 << 20;
 
 /// An opaque UTF-8 artifact retained in memory and in a private temporary file.
 pub struct ExtensionArtifact {
@@ -120,7 +123,12 @@ fn observe(
 pub(super) struct Observers {
     instances: Vec<ExtensionInstance>,
     next: AtomicU64,
-    records: Mutex<(u64, Vec<Arc<ExtensionRecord>>)>,
+    records: Mutex<BTreeMap<String, EndpointRecords>>,
+}
+#[derive(Default)]
+struct EndpointRecords {
+    latest_started: u64,
+    records: Vec<Arc<ExtensionRecord>>,
 }
 impl Observers {
     pub(super) fn new(instances: Vec<ExtensionInstance>) -> crate::Result<Self> {
@@ -143,18 +151,25 @@ impl Observers {
                 .filter(|i| i.capabilities().contains_key(OBSERVER_CAPABILITY))
                 .collect(),
             next: AtomicU64::new(1),
-            records: Mutex::new((0, vec![])),
+            records: Mutex::new(BTreeMap::new()),
         })
     }
-    pub(super) fn begin(&self) -> u64 {
-        self.next.fetch_add(1, Ordering::Relaxed)
+    pub(super) fn begin(&self, endpoint: &str) -> u64 {
+        let sequence = self.next.fetch_add(1, Ordering::Relaxed);
+        let mut records = self.records.lock().unwrap_or_else(|e| e.into_inner());
+        let entry = records.entry(endpoint.to_owned()).or_default();
+        // Advance before fetching: an HTTP failure retains records, but must
+        // still prevent an older in-flight response from publishing afterwards.
+        entry.latest_started = entry.latest_started.max(sequence);
+        sequence
     }
     pub(super) fn records(&self) -> Vec<Arc<ExtensionRecord>> {
         self.records
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .1
-            .clone()
+            .values()
+            .flat_map(|entry| entry.records.iter().cloned())
+            .collect()
     }
     pub(super) fn observe(&self, sequence: u64, endpoint: String, response: &[u8]) {
         let digest: String = Sha256::digest(response)
@@ -183,8 +198,10 @@ impl Observers {
         let mut latest = self.records.lock().unwrap_or_else(|e| e.into_inner());
         // Start order wins: an older request completing late cannot overwrite a
         // newer result (including missing evidence or a technical failure).
-        if sequence >= latest.0 {
-            *latest = (sequence, records);
+        if let Some(entry) = latest.get_mut(&endpoint) {
+            if sequence == entry.latest_started {
+                entry.records = records;
+            }
         }
     }
 }
