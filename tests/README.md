@@ -418,6 +418,23 @@ supplies both reports to IPython. Evidence is written to
 `GA4GH_QC_NO_CONTAINER=1` mode executes on the host and must be reported separately.
 This suite uses native WES discovery; it makes no external-node/federation claim.
 
+## Confido appraisal extension
+
+Run `make confido-extension`, then `make confido-python PYTHON=python` with the
+matching base SDK wheel installed. These exercise the same native provider from
+Rust and Python with a minimal empty-evidence/material invocation smoke test and
+representative invocation/configuration failures. Signed positive/negative
+signed Evidence fixtures and appraisal tests stay in Confido. Adapter tests cover delegation, metadata,
+local-input routing, exact embedded evidence and observer states. Confido owns
+the exhaustive cryptographic, policy and decoder matrix.
+
+Generic cache, observer/artifact counts, cancellation, budget, raw JSON number and temporary-file regressions run
+in the default workspace suite (`lib/tests/serviceinfo_observers.rs`) using the
+shared opaque C provider, independently of Confido. Python also exercises the
+real adapter's discovery hook. See the
+[Confido guide](../extensions/confido/README.md#scope-and-checks) for pinned
+upstream test links, fixture provenance and the distinction from TLS session binding.
+
 ## TRS public registries
 
 These smoke tests call WorkflowHub and Dockstore, so they need network

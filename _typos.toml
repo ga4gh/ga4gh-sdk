@@ -4,3 +4,5 @@
 [default.extend-words]
 # A task name prefix in python/tests/test_extending.py
 hel = "hel"
+# Trusted Research Environment, as in the GA4GH TRE Open Suite
+TRE = "TRE"

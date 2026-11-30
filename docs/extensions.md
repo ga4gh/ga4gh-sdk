@@ -384,3 +384,8 @@ borrowed provider artifacts, direct typed-result serialization and a bounded
 host decoder retaining opaque raw JSON. The host continues choosing resource
 limits and owning files, cache, cancellation and diagnostics. Non-Rust providers
 can implement the documented JSON contract directly.
+
+
+For the concrete RATS roles, Evidence source and appraisal boundaries of the
+Confido integration, see its [architecture guide](../extensions/confido/architecture.md).
+The generic observer wire contract remains in the [shared protocol guide](../extension-protocol/README.md).

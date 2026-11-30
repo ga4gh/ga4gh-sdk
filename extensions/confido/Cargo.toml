@@ -1,0 +1,40 @@
+[package]
+name = "ga4gh-confido-extension"
+version = "0.1.0"
+edition = "2021"
+license-file = "../../LICENSE"
+description = "Confido appraisal method for the GA4GH extension loader"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+confido-core.workspace = true
+ga4gh-extension-runtime.workspace = true
+ga4gh-extension-protocol.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true, features = ["raw_value"] }
+
+[build-dependencies]
+ga4gh-extension-protocol.workspace = true
+confido-core.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+base64.workspace = true
+ga4gh-lib = { workspace = true, features = ["rustls-native-roots"] }
+tokio = { workspace = true, features = ["macros", "rt"] }
+tempfile.workspace = true
+mockito.workspace = true
+
+# Integration tests require the packaged provider; unit tests do not.
+[features]
+native-extension-tests = []
+
+[[test]]
+name = "appraise"
+required-features = ["native-extension-tests"]
+
+[[test]]
+name = "service_info"
+required-features = ["native-extension-tests"]

@@ -11,12 +11,13 @@ readme.workspace = true
 license-file.workspace = true
 
 [dependencies]
+ga4gh-extension-protocol.workspace = true
 ga4gh-extension-abi.workspace = true
 semver = { workspace = true, features = ["serde"] }
 tokio = { workspace = true, features = ["full"] }
 serde = { workspace = true, features = ["derive"] }
 serde_derive.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
 figment = { workspace = true, features = ["json", "env"] }
 tempfile.workspace = true
 uuid = { workspace = true, features = ["serde", "v4"] }
@@ -45,7 +46,6 @@ jsonschema = { workspace = true, optional = true }
 reqwest = { workspace = true, features = ["json", "multipart", "stream", "charset", "http2", "system-proxy"] }
 
 [dev-dependencies]
-ga4gh-extension-protocol.workspace = true
 cc.workspace = true
 # Polls a reqwest body directly, for a body error in the tests of `error.rs`
 http-body-util.workspace = true

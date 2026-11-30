@@ -72,6 +72,8 @@ jobs:
         run: make observer-protocol
       - name: Exercise the independently built workflow provider
         run: make workflow-extension
+      - name: Exercise the Verifier adapter
+        run: make confido-extension
 
   # Known advisories (RustSec) for the crates in `Cargo.lock`; accepted ones
   # are listed with a reason in `deny.toml`.
@@ -123,6 +125,12 @@ jobs:
           uv build --package ga4gh-workflow --build-constraint utils/dependencies/build-constraints.txt --out-dir "$RUNNER_TEMP/workflow-dist"
           python -m pip install --no-deps "$RUNNER_TEMP"/workflow-dist/*.whl
           make workflow-bindings PYTHON=python
+
+      - name: Exercise the Verifier adapter through the installed Python SDK
+        if: matrix.python == '3.11'
+        run: |
+          make confido-extension
+          make confido-python PYTHON=python
 
   # Build the full release matrix after merges to main and on manual dispatch.
   # PRs keep the Python binding tests above; maintainers can dispatch CI on a

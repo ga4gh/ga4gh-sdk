@@ -64,65 +64,10 @@ async fn install_bytes(m: &mut ExtensionManager, dir: &Path, name: &str, bytes: 
     path
 }
 
+#[path = "support/native_fixture.rs"]
+mod native_fixture;
 fn compile(dir: &Path, name: &str, version: &str, extra: &[(&str, &str)]) -> PathBuf {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-    let output = dir.join(format!("{name}-{version}{}", std::env::consts::DLL_SUFFIX));
-    let mut build = cc::Build::new();
-    build
-        .cargo_metadata(false)
-        .host(HOST_TARGET)
-        .target(HOST_TARGET)
-        .opt_level(0)
-        .out_dir(dir);
-    let compiler = build.get_compiler();
-    let mut command = compiler.to_command();
-    if compiler.is_like_msvc() {
-        command.args(["/LD", "/W4"]);
-        command.arg(format!("/Fe:{}", output.display()));
-        command.arg(format!(
-            "/I{}",
-            root.join("extension-abi/include").display()
-        ));
-    } else {
-        command
-            .arg(if cfg!(target_os = "macos") {
-                "-dynamiclib"
-            } else {
-                "-shared"
-            })
-            .arg("-fPIC")
-            .arg("-o")
-            .arg(&output)
-            .arg("-I")
-            .arg(root.join("extension-abi/include"));
-    }
-    for (key, value) in [
-        ("PLUGIN_NAME", format!("\"{name}\"")),
-        ("PLUGIN_VERSION", format!("\"{version}\"")),
-        ("TARGET_TRIPLE", format!("\"{HOST_TARGET}\"")),
-    ]
-    .iter()
-    .map(|(a, b)| (*a, b.as_str()))
-    .chain(extra.iter().copied())
-    {
-        command.arg(format!(
-            "{}{}={}",
-            if compiler.is_like_msvc() { "/D" } else { "-D" },
-            key,
-            value
-        ));
-    }
-    let result = command
-        .arg(root.join("lib/tests/fixtures/native-extension/extension.c"))
-        .current_dir(dir)
-        .output()
-        .unwrap();
-    assert!(
-        result.status.success(),
-        "{}",
-        String::from_utf8_lossy(&result.stderr)
-    );
-    output
+    native_fixture::compile(dir, name, version, extra, HOST_TARGET)
 }
 
 fn wait(path: &Path) {
@@ -755,6 +700,14 @@ async fn native_abi_lifetimes_instances_admission_and_process_versions() {
     assert_eq!(failed.status, Some(8));
     assert_eq!(failed.private_payload(), b"SECRET_RESULT");
     assert!(!format!("{failed:?} {failed}").contains("SECRET_RESULT"));
+    // Same C fault fixture and status used by the Python boundary regression.
+    let technical = instance
+        .invoke("test", "technical_failure", b"PRIVATE_BACKEND_FAILURE")
+        .unwrap_err();
+    assert_eq!(technical.kind, ExtensionErrorKind::InvocationFailed);
+    assert_eq!(technical.status, Some(3));
+    assert_eq!(technical.private_payload(), b"PRIVATE_BACKEND_FAILURE");
+    assert!(!format!("{technical:?} {technical}").contains("PRIVATE_BACKEND_FAILURE"));
     for operation in ["echo", "fail"] {
         let oversized = instance
             .invoke_bounded("test", operation, b"private", 4)
@@ -1154,4 +1107,104 @@ async fn load_checks_target_abi_and_digest_before_executing_bytes() {
             .kind,
         ExtensionErrorKind::UnsupportedAbi
     );
+}
+
+#[tokio::test]
+async fn real_observer_callbacks_complete_through_the_shared_reply_pipeline() {
+    async fn entered(path: &Path) {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while !path.exists() {
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+        })
+        .await
+        .unwrap();
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let library = compile(
+        dir.path(),
+        "observer-fixture",
+        "1.0.0",
+        &[("OBSERVER_FIXTURE", "1")],
+    );
+    let path = manifest(
+        dir.path(),
+        "observer-fixture",
+        "1.0.0",
+        library.to_str().unwrap(),
+        &fs::read(&library).unwrap(),
+    );
+    edit(&path, |m| {
+        m["capabilities"]["ga4gh.service-info.observer"] = json!([1])
+    });
+    let mut manager = manager(dir.path());
+    manager.add_extension(path).await.unwrap();
+    manager.enable_extension("observer-fixture").unwrap();
+    let resolved = manager
+        .resolve(
+            "observer-fixture",
+            None,
+            None,
+            &[("ga4gh.service-info.observer".into(), vec![1])].into(),
+        )
+        .unwrap();
+    let a = dir.path().join("a");
+    let b = dir.path().join("b");
+    let instances = vec![
+        unsafe { manager.create_instance(&resolved, &input(&a)) }.unwrap(),
+        unsafe { manager.create_instance(&resolved, &input(&b)) }.unwrap(),
+    ];
+    let mut server = mockito::Server::new_async().await;
+    let response = server
+        .mock("GET", "/service-info")
+        .with_body("{}")
+        .expect(2)
+        .create_async()
+        .await;
+    let config = Configuration::new(server.url().parse().unwrap());
+    let client = ga4gh_sdk::clients::serviceinfo::ServiceInfo::new(&config)
+        .unwrap()
+        .with_observers(instances)
+        .unwrap();
+    let first = client.clone();
+    let first = tokio::spawn(async move { first.get_raw().await.unwrap() });
+    entered(&dir.path().join("a.1.entered")).await;
+    fs::write(dir.path().join("a.1.release"), b"").unwrap();
+    entered(&dir.path().join("b.1.entered")).await;
+    // Instance A is free while B blocks the first pipeline. Its own native
+    // mutex cannot prevent A's second callback; the shared host permit must.
+    let second = client.clone();
+    let second = tokio::spawn(async move { second.get_raw().await.unwrap() });
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !response.matched_async().await {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    // Gate exclusion is checked without timing assumptions by the host's
+    // cancellation_while_waiting_for_budget_never_dispatches_blocking_work test.
+    fs::write(dir.path().join("b.1.release"), b"").unwrap();
+    assert_eq!(first.await.unwrap(), "{}");
+    entered(&dir.path().join("a.2.entered")).await;
+    fs::write(dir.path().join("a.2.release"), b"").unwrap();
+    entered(&dir.path().join("b.2.entered")).await;
+    fs::write(dir.path().join("b.2.release"), b"").unwrap();
+    assert_eq!(second.await.unwrap(), "{}");
+    let records = client.extension_records();
+    assert_eq!(records.len(), 2);
+    for record in records {
+        assert!(record.error.is_none());
+        assert_eq!(
+            serde_json::from_str::<Value>(record.result.as_ref().unwrap().get()).unwrap()
+                ["observed"],
+            true
+        );
+        assert_eq!(record.artifacts[0].content(), "native reply");
+        assert_eq!(
+            fs::read_to_string(record.artifacts[0].path()).unwrap(),
+            "native reply"
+        );
+    }
+    response.assert_async().await;
 }

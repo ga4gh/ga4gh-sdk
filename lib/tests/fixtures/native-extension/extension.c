@@ -37,14 +37,23 @@ static void pause_ms(void) {
 #error Define TARGET_TRIPLE to the host Rust target triple
 #endif
 
+#if defined(OBSERVER_FIXTURE) || defined(OBSERVER_ECHO_FIXTURE)
+#define OBSERVER_CAPS ",\"ga4gh.service-info.observer\":[1]"
+#else
+#define OBSERVER_CAPS ""
+#endif
+
 static const char descriptor[] =
     "{\"name\":\"" PLUGIN_NAME "\",\"version\":\"" PLUGIN_VERSION
-    "\",\"target\":\"" TARGET_TRIPLE "\",\"abi_version\":1,\"capabilities\":{\"test\":[1,2]}}";
+    "\",\"target\":\"" TARGET_TRIPLE "\",\"abi_version\":1,\"capabilities\":{\"test\":[1,2]" OBSERVER_CAPS "}}";
 
 typedef struct {
     unsigned char *configuration;
     size_t configuration_len;
     size_t pending_buffers;
+#if defined(OBSERVER_FIXTURE) || defined(OBSERVER_ECHO_FIXTURE)
+    size_t observer_calls;
+#endif
     char drop_path[2048];
 } Instance;
 
@@ -131,9 +140,87 @@ static int32_t invoke(
 ) {
     Instance *instance = (Instance *)handle;
     int32_t status = 0;
+#ifdef OBSERVER_ECHO_FIXTURE
+    if (bytes_equal(capability, "ga4gh.service-info.observer") && revision == 1 &&
+        bytes_equal(operation, "on_response")) {
+        instance->observer_calls++;
+        Ga4ghBytes config = {instance->configuration, instance->configuration_len};
+        if (bytes_equal(config, "empty-error")) {
+            return 3;
+        }
+        static const char before[] = "{\"result\":";
+        static const char middle[] = ",\"artifacts\":[{\"name\":\"raw\",\"media_type\":\"application/json\",\"content\":\"";
+        static const char after[] = "\"}]}";
+        static const char hex[] = "0123456789abcdef";
+        if (input.len > (SIZE_MAX - sizeof(before) - sizeof(middle) - sizeof(after)) / 7) {
+            abort();
+        }
+        unsigned char *buffer = malloc(sizeof(before) + sizeof(middle) + 7 * input.len + sizeof(after));
+        if (!buffer) {
+            abort();
+        }
+        size_t length = sizeof(before) - 1;
+        memcpy(buffer, before, length);
+        memcpy(buffer + length, input.data, input.len);
+        length += input.len;
+        memcpy(buffer + length, middle, sizeof(middle) - 1);
+        length += sizeof(middle) - 1;
+        for (size_t n = 0; n < input.len; n++) {
+            unsigned char c = input.data[n];
+            if (c == '"' || c == '\\') {
+                buffer[length++] = '\\';
+                buffer[length++] = c;
+            } else if (c < 0x20) {
+                memcpy(buffer + length, "\\u00", 4);
+                length += 4;
+                buffer[length++] = hex[c >> 4];
+                buffer[length++] = hex[c & 15];
+            } else {
+                buffer[length++] = c;
+            }
+        }
+        memcpy(buffer + length, after, sizeof(after) - 1);
+        length += sizeof(after) - 1;
+        output->data = buffer;
+        output->len = length;
+        instance->pending_buffers++;
+        return 0;
+    }
+#endif
+#ifdef OBSERVER_FIXTURE
+    if (bytes_equal(capability, "ga4gh.service-info.observer") && revision == 1 &&
+        bytes_equal(operation, "on_response")) {
+        char suffix[64];
+        char entered[2048];
+        char release[2048];
+        Ga4ghBytes prefix = {instance->configuration, instance->configuration_len};
+        instance->observer_calls++;
+        snprintf(suffix, sizeof(suffix), ".%zu.entered", instance->observer_calls);
+        path_string(entered, sizeof(entered), prefix, suffix);
+        snprintf(suffix, sizeof(suffix), ".%zu.release", instance->observer_calls);
+        path_string(release, sizeof(release), prefix, suffix);
+        touch_file(entered, "entered");
+        if (!wait_for_release(release)) {
+            return 10;
+        }
+        static const char reply[] = "{\"result\":{\"observed\":true},\"artifacts\":[{\"name\":\"reply\",\"media_type\":\"text/plain\",\"content\":\"native reply\"}]}";
+        *output = copy_bytes((const unsigned char *)reply, sizeof(reply) - 1);
+        instance->pending_buffers++;
+        return 0;
+    }
+#endif
     if (!bytes_equal(capability, "test") || (revision != 1 && revision != 2)) {
         return 9;
     }
+#if defined(OBSERVER_FIXTURE) || defined(OBSERVER_ECHO_FIXTURE)
+    if (bytes_equal(operation, "observer_calls")) {
+        char count[32];
+        int length = snprintf(count, sizeof(count), "%zu", instance->observer_calls);
+        *output = copy_bytes((const unsigned char *)count, (size_t)length);
+        instance->pending_buffers++;
+        return 0;
+    }
+#endif
     if (bytes_equal(operation, "configuration")) {
         *output = copy_bytes(instance->configuration, instance->configuration_len);
     } else if (bytes_equal(operation, "set_drop_path")) {
@@ -156,6 +243,9 @@ static int32_t invoke(
         *output = copy_bytes(input.data, input.len);
         if (bytes_equal(operation, "fail")) {
             status = 8;
+        } else if (bytes_equal(operation, "technical_failure")) {
+            /* Exercise the Verifier's technical-failure status in both hosts. */
+            status = 3;
         }
     }
     if (output->data) {

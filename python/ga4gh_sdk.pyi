@@ -210,6 +210,36 @@ class ServiceInfo:
         Args:
             py_config: The service's configuration.
         """
+    def with_observers(self, observers: list[ExtensionInstance]) -> ServiceInfo:
+        """Returns a reader with explicitly initialised Service Info observers.
+
+        Responses superseded before dispatch skip callbacks; running callbacks finish.
+
+        Args:
+            observers: Trusted native instances negotiated for observer revision 1.
+
+        Returns:
+            A new reader sharing observation records with its clones.
+
+        Raises:
+            ValueError: More than 16 observers or an unsupported interface revision.
+        """
+    def extension_records(self) -> list[dict]:
+        """Returns the latest opaque observer results and artifact metadata.
+
+        Results, endpoint URLs and artifact content may contain sensitive data.
+        Each result is original JSON text; decode it explicitly when needed.
+        Artifact paths use lossless Python filesystem decoding.
+        The returned snapshot owns content, but does not pin temporary files.
+        Paths remain valid only while the reader retains the records; a concurrent
+        replacement or eviction can invalidate them. Use content for a stable copy.
+        An HTTP failure retains previous records with their original timestamps.
+        The cache retains at most 16 completed endpoints and 64 MiB of encoded replies.
+
+        Returns:
+            Records with provider, endpoint, response digest, observation time,
+            result, safe error classification and artifacts with content and path.
+        """
     def get_service_info(self) -> str:
         """Reads the service info.
 

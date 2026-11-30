@@ -102,6 +102,21 @@ workflow-bindings: ## Compare installed Rust and Python clients against the same
 	$(MAKE) workflow-rust-binding
 	GA4GH_WORKFLOW_MANIFEST=$(abspath target/workflow-package/manifest.json) GA4GH_WORKFLOW_PARITY=$(abspath target/workflow-parity.json) $(PYTHON) -m pytest -q extensions/workflow/bindings/python/tests
 
+CONFIDO_TARGET := $(abspath target)
+CONFIDO_ENV = GA4GH_CONFIDO_MANIFEST=$(CONFIDO_TARGET)/confido-package/manifest.json GA4GH_CONFIDO_PARITY=$(CONFIDO_TARGET)/confido-parity.json
+
+.PHONY: confido-extension confido-python
+confido-extension: extension-package-tests ## Package and test the Confido appraisal method through the existing loader
+	@confido_sdk_tree=$$($(CARGO) tree --locked -p ga4gh-lib -e normal,build --prefix none); if grep -Eq '^confido v' <<< "$$confido_sdk_tree"; then echo 'Base SDK links the Verifier' >&2; exit 1; fi
+	python3 -B -m unittest discover -s extensions/confido -p 'test_package.py'
+	$(CARGO) fmt --manifest-path extensions/confido/Cargo.toml --all --check
+	$(CARGO) clippy --locked -p ga4gh-confido-extension --features native-extension-tests --all-targets -- -D warnings
+	CARGO_TARGET_DIR=$(CONFIDO_TARGET) python3 extensions/confido/package.py --debug $(CONFIDO_TARGET)/confido-package
+	$(CONFIDO_ENV) CARGO_TARGET_DIR=$(CONFIDO_TARGET) $(CARGO) test --locked -p ga4gh-confido-extension --features native-extension-tests
+
+confido-python: ## Replay the Rust cases through the existing Python SDK (run confido-extension first)
+	$(CONFIDO_ENV) $(PYTHON) extensions/confido/tests/test_appraise.py
+
 coverage: ## Measure the coverage of the Rust and Python tests (see docs/development.md)
 	mkdir -p $(COVERAGE_DIR) $(COVERAGE_WHEELS)
 	rm -f $(COVERAGE_WHEELS)/ga4gh_sdk-*.whl

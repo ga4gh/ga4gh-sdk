@@ -10,6 +10,7 @@ import shlex
 import subprocess
 import sys
 import sysconfig
+import threading
 import time
 
 import pytest
@@ -18,7 +19,7 @@ from ga4gh_sdk import ExtensionError, ExtensionManager
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def compile_fixture(directory, name, version="1.0.0"):
+def compile_fixture(directory, name, version="1.0.0", *, observer=False):
     suffix = ".dll" if os.name == "nt" else ".dylib" if sys.platform == "darwin" else ".so"
     library = directory / f"{name}-{version}{suffix}"
     definitions = {
@@ -26,6 +27,8 @@ def compile_fixture(directory, name, version="1.0.0"):
         "PLUGIN_VERSION": version,
         "TARGET_TRIPLE": ExtensionManager.host_target(),
     }
+    if observer:
+        definitions["OBSERVER_ECHO_FIXTURE"] = "1"
     compiler = shlex.split(os.environ.get("CC") or sysconfig.get_config_var("CC") or "cc")
     if os.name == "nt":
         command = ["cl", "/LD", f"/Fe:{library}", f"/I{ROOT / 'extension-abi/include'}"]
@@ -37,13 +40,13 @@ def compile_fixture(directory, name, version="1.0.0"):
     return library
 
 
-def install(manager, directory, name, library, version="1.0.0"):
+def install(manager, directory, name, library, version="1.0.0", *, capabilities=None):
     manifest = directory / f"{name}-{version}.json"
     digest = hashlib.sha512(library.read_bytes()).hexdigest()
     manifest.write_text(json.dumps({
         "manifest_version": 1, "name": name, "version": version,
         "target": manager.host_target(), "abi_version": 1, "digest": digest,
-        "capabilities": {"test": [1, 2]}, "path": str(library),
+        "capabilities": capabilities or {"test": [1, 2]}, "path": str(library),
     }))
     manager.install(str(manifest))
     return digest
@@ -82,6 +85,13 @@ def test_instances_handles_errors_and_restart(tmp_path):
     assert failure.value.status == 8
     assert failure.value.private_payload == b"SECRET"
     assert "SECRET" not in str(failure.value) + repr(failure.value)
+    # Same C fault fixture and status used by the Rust boundary regression.
+    with pytest.raises(ExtensionError) as technical:
+        first.invoke("test", "technical_failure", b"PRIVATE_BACKEND_FAILURE")
+    assert technical.value.kind == "InvocationFailed"
+    assert technical.value.status == 3
+    assert technical.value.private_payload == b"PRIVATE_BACKEND_FAILURE"
+    assert "PRIVATE_BACKEND_FAILURE" not in str(technical.value) + repr(technical.value)
     with pytest.raises(ExtensionError) as failure:
         manager.create_instance(resolved, b"fail SECRET_CONFIG")
     assert failure.value.kind == "InitializationFailed"
@@ -188,3 +198,75 @@ def test_installation_sources_and_resource_errors_are_redacted(tmp_path):
         manager.install(str(manifest))
     assert failure.value.kind == "ArtifactTooLarge"
     assert manager.list() == installed
+
+
+@pytest.mark.parametrize("non_utf8", [False, pytest.param(True, marks=pytest.mark.skipif(os.name == "nt" or sys.platform == "darwin", reason="Filesystem must allow non-UTF-8 byte names"))])
+def test_observer_snapshots_preserve_json_and_filesystem_paths(tmp_path, non_utf8):
+    capability = "ga4gh.service-info.observer"
+    name = "python-observer-raw"
+    library = compile_fixture(tmp_path, name, observer=True)
+    manager = ExtensionManager(str(tmp_path / "registry.json"), str(tmp_path / "artifacts"))
+    install(manager, tmp_path, name, library, capabilities={"test":[1, 2], capability:[1]})
+    body = b'{"id":"i","name":"n","version":"1","type":{"group":"g","artifact":"a","version":"1"},"organization":{"name":"o","url":"https://o.example"},"large":18446744073709551616012345,"decimal":1.2300,"small":1e-400}'
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    temporary = os.fsencode(tmp_path) + os.sep.encode() + (b"temp-\xff" if non_utf8 else b"temp")
+    os.mkdir(temporary)
+    directory = os.fsdecode(temporary)
+    # Supply TMPDIR at process creation: no global environment mutation while
+    # the SDK's native runtime/background threads are running.
+    environment = dict(os.environ, TMPDIR=directory, TMP=directory, TEMP=directory)
+    script = r"""
+from decimal import Decimal
+import json
+import os
+from pathlib import Path
+import sys
+from ga4gh_sdk import Configuration, ExtensionManager, ServiceInfo
+root, endpoint, body, expected_temp = sys.argv[1:]
+manager = ExtensionManager(str(Path(root) / "registry.json"), str(Path(root) / "artifacts"))
+manager.enable("python-observer-raw")
+capability = "ga4gh.service-info.observer"
+resolved = manager.resolve("python-observer-raw", capabilities={capability:[1]})
+observer = manager.create_instance(resolved, b"{}")
+try:
+    ServiceInfo(Configuration(endpoint)).with_observers([observer] * 17)
+except ValueError as error:
+    assert "maximum 16" in str(error)
+else:
+    raise AssertionError("Excess observer instances were accepted")
+reader = ServiceInfo(Configuration(endpoint)).with_observers([observer])
+reader.get_service_info()
+record, = reader.extension_records()
+assert record["error"] is None
+assert record["result"] == body
+parsed = json.loads(record["result"], parse_float=Decimal)
+assert parsed["large"] == 18446744073709551616012345
+assert parsed["small"] == Decimal("1e-400")
+assert parsed["decimal"].as_tuple().exponent == -4
+artifact, = record["artifacts"]
+assert isinstance(artifact["temporary_path"], str)
+assert os.fsencode(artifact["temporary_path"]).startswith(os.fsencode(expected_temp) + os.sep.encode())
+assert Path(artifact["temporary_path"]).read_bytes() == body.encode()
+assert artifact["content"] == body
+"""
+    try:
+        subprocess.run([sys.executable, "-c", script, str(tmp_path),
+                        f"http://127.0.0.1:{server.server_port}", body.decode(), directory],
+                       env=environment, check=True, capture_output=True, text=True)
+    finally:
+        server.shutdown()
+        thread.join()
+        server.server_close()
