@@ -26,6 +26,18 @@ fn body(value: Option<&str>) -> String {
     }
 }
 async fn reader(endpoint: &str) -> (tempfile::TempDir, ExtensionManager, ServiceInfo) {
+    let (directory, manager, reader, _observer) = reader_with_handle(endpoint).await;
+    (directory, manager, reader)
+}
+
+async fn reader_with_handle(
+    endpoint: &str,
+) -> (
+    tempfile::TempDir,
+    ExtensionManager,
+    ServiceInfo,
+    ga4gh_sdk::utils::extension::ExtensionInstance,
+) {
     // Compile once so all managers load exactly the same bytes/digest in-process.
     static BINARY: OnceLock<Vec<u8>> = OnceLock::new();
     let bytes = BINARY.get_or_init(|| {
@@ -60,16 +72,20 @@ async fn reader(endpoint: &str) -> (tempfile::TempDir, ExtensionManager, Service
             "service-info-echo",
             None,
             None,
-            &[(OBSERVER_CAPABILITY.into(), vec![1])].into(),
+            &[
+                (OBSERVER_CAPABILITY.into(), vec![1]),
+                ("test".into(), vec![1]),
+            ]
+            .into(),
         )
         .unwrap();
     let observer = unsafe { manager.create_instance(&resolved, b"{}") }.unwrap();
     let config = Configuration::new(endpoint.parse().unwrap());
     let reader = ServiceInfo::new(&config)
         .unwrap()
-        .with_observers(vec![observer])
+        .with_observers(vec![observer.clone()])
         .unwrap();
-    (directory, manager, reader)
+    (directory, manager, reader, observer)
 }
 
 #[tokio::test]
@@ -129,7 +145,7 @@ async fn older_response_cannot_replace_newer_observation_or_retained_records_aft
             )
             .unwrap();
         });
-        let (_dir, _manager, client) = reader(&endpoint).await;
+        let (_dir, _manager, client, observer) = reader_with_handle(&endpoint).await;
         client.get_raw().await.unwrap();
         let retained = client.extension_records().pop().unwrap();
         let older = client.clone();
@@ -144,6 +160,10 @@ async fn older_response_cannot_replace_newer_observation_or_retained_records_aft
         release.send(()).unwrap();
         task.await.unwrap();
         server.join().unwrap();
+        // Baseline plus the newer successful response only. The completed old
+        // fetch must not mutate the native instance, even after a newer failure.
+        let calls = observer.invoke("test", "observer_calls", b"").unwrap();
+        assert_eq!(calls, if new_status == 200 { b"2" } else { b"1" });
         let record = client.extension_records().pop().unwrap();
         if new_status == 503 {
             assert!(Arc::ptr_eq(&retained, &record));

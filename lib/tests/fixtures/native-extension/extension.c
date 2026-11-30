@@ -51,7 +51,7 @@ typedef struct {
     unsigned char *configuration;
     size_t configuration_len;
     size_t pending_buffers;
-#ifdef OBSERVER_FIXTURE
+#if defined(OBSERVER_FIXTURE) || defined(OBSERVER_ECHO_FIXTURE)
     size_t observer_calls;
 #endif
     char drop_path[2048];
@@ -143,6 +143,7 @@ static int32_t invoke(
 #ifdef OBSERVER_ECHO_FIXTURE
     if (bytes_equal(capability, "ga4gh.service-info.observer") && revision == 1 &&
         bytes_equal(operation, "on_response")) {
+        instance->observer_calls++;
         Ga4ghBytes config = {instance->configuration, instance->configuration_len};
         if (bytes_equal(config, "empty-error")) {
             return 3;
@@ -211,6 +212,15 @@ static int32_t invoke(
     if (!bytes_equal(capability, "test") || (revision != 1 && revision != 2)) {
         return 9;
     }
+#if defined(OBSERVER_FIXTURE) || defined(OBSERVER_ECHO_FIXTURE)
+    if (bytes_equal(operation, "observer_calls")) {
+        char count[32];
+        int length = snprintf(count, sizeof(count), "%zu", instance->observer_calls);
+        *output = copy_bytes((const unsigned char *)count, (size_t)length);
+        instance->pending_buffers++;
+        return 0;
+    }
+#endif
     if (bytes_equal(operation, "configuration")) {
         *output = copy_bytes(instance->configuration, instance->configuration_len);
     } else if (bytes_equal(operation, "set_drop_path")) {

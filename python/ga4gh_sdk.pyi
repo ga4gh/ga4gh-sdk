@@ -213,6 +213,8 @@ class ServiceInfo:
     def with_observers(self, observers: list[ExtensionInstance]) -> ServiceInfo:
         """Returns a reader with explicitly initialised Service Info observers.
 
+        Responses superseded before dispatch skip callbacks; running callbacks finish.
+
         Args:
             observers: Trusted native instances negotiated for observer revision 1.
 

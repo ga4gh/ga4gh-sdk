@@ -29,7 +29,8 @@ anyhow = "1.0.86"
 async-trait = "0.1.81"
 base64 = "0.23"
 cc = "1"
-# Verifier source is pinned centrally; only the adapter selects it.
+# Adapter-only compilation dependency; root workspace resolution can still
+# fetch this pinned Git source, including for SDK/CLI-only source builds.
 confido-core = { package = "confido", git = "https://github.com/genxnetwork/confido", rev = "dc5b3633385a92ebcff447a849c7b7cdd6c0047a" }
 clap = "4"
 dirs = "7"

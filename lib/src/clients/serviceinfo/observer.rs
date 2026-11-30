@@ -194,6 +194,18 @@ impl Observers {
             .collect()
     }
     fn observe(&self, sequence: u64, endpoint: String, response: &[u8]) {
+        // This runs under the shared pipeline permit. Reject already superseded
+        // responses before they can mutate an instance after a newer callback.
+        if !self
+            .state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .active
+            .get(&endpoint)
+            .is_some_and(|p| p.latest_started == sequence)
+        {
+            return;
+        }
         let digest: String = Sha256::digest(response)
             .iter()
             .map(|byte| format!("{byte:02x}"))

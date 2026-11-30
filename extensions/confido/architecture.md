@@ -168,7 +168,8 @@ attached matching observers (16), in-flight reads (16), cached endpoints (16),
 and aggregate retained encoded replies (64 MiB). It owns scheduling, cancellation,
 ordering and eviction; the protocol codec owns format decoding.
 
-New observations replace older results for the same endpoint; late completions
+Responses already superseded before callback dispatch are skipped; running
+callbacks are not interrupted. New observations replace older results for the same endpoint; late completions
 cannot overwrite newer observations. HTTP failures retain prior records with
 their original timestamps. Rust-held records can keep files alive after cache
 eviction. Python snapshots copy content but do not retain file ownership; their

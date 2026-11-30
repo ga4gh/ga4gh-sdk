@@ -37,6 +37,8 @@ impl PyServiceInfo {
 
     /// Returns a reader with explicitly initialised Service Info observers.
     ///
+    /// Responses superseded before dispatch skip callbacks; running callbacks finish.
+    ///
     /// Args:
     ///     observers: Trusted native instances negotiated for observer revision 1.
     ///
