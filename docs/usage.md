@@ -3,7 +3,7 @@
 This guide covers the configuration file, the `ga4gh-cli` command-line tool
 and the Rust library (`ga4gh-lib`, imported as `ga4gh_sdk`). For the Python
 bindings, see the [Python README](../python/README.md). For installation, see
-the [README](../README.md#installation). To build your own SDK or CLI on top
+the [installation guide](installation.md). To build your own SDK or CLI on top
 of this one, see [Build on this SDK](downstream.md).
 
 ## Available interfaces
@@ -327,6 +327,25 @@ TES, WES, DRS, and TRS clients check the service's `service-info` when created
 and return an error if the endpoint isn't reachable or has the wrong type. The
 check and all other requests have time limits; see [Timeouts](#timeouts).
 
+### Client state
+
+Read a client's state with its accessors: `configuration()` returns the
+configuration of the client's transport, which its requests use;
+`transport()` the transport, for example to share it with a client for an
+added endpoint; and `discovered_service_info()` the service info read at
+construction. `TES`, `WES`, `DRS`, and `TRS` have these accessors (on `TRS`,
+`discovered_service_info()` returns an `Option`, as a `TRS` client can be
+built without discovery), and `Transport::configuration()` returns a
+transport's configuration. To change the API root, credentials, or HTTP
+client, build a new client, for example with `with_transport`.
+`without_discovery(transport, service)` builds a `TES`, `WES`, or `DRS`
+client from values the caller already has, without a service-info request,
+as `TRS::without_discovery` does.
+
+The clients keep their transport and discovered state private. For changes
+from former public fields, see the
+[client state migration table](state_ownership.md#migration).
+
 ### Configuration
 
 ```rust
@@ -640,6 +659,31 @@ signature, is an error. The archive's contents are not fully validated. ZIP
 responses are defined in both supported TRS versions; actual provider support
 can differ.
 
+#### Registry operations and transport
+
+`TRS` covers tool classes, filtered tools, versions, descriptors (including
+relative paths), test files, file lists, bounded ZIP downloads and container files.
+Tool IDs, version IDs and relative paths are encoded as single path segments,
+including Dockstore IDs such as `#workflow/github.com/org/repo`.
+For `PLAIN_*` descriptor types, bare text becomes a `FileWrapper` with only
+`content` set; `list_tests` returns one wrapper or the registry's wrapper array.
+Non-string service-info `createdAt`/`updatedAt` timestamps are omitted.
+
+`clients::trs::responses` offers tools pages with all pagination headers, follows
+the server's `next_page` URL within the same tools API root, and returns an
+opaque `files_zip` response without extraction or text conversion. These helpers
+compose with a configured `Transport` independently of the basic TRS client.
+
+The basic `list_tools` returns a page without headers. Pass `&trs` and
+`ToolFilter::query()` to the response helpers to retain the selected version
+profile; `responses::files_zip(trs.transport(), ...)` streams large archives.
+
+The default TRS transport does not apply tokens from `Configuration`. For an
+authenticated registry, inject a configured `reqwest::Client` through
+`Transport::with_client` and `TRS::with_transport`. The CLI's TRS commands use
+the default transport and currently work with public endpoints; see the
+[CLI examples](../cli/README.md#trs-examples).
+
 ### Models
 
 The request and response models (`clients::<api>::models`) are generated from
@@ -738,3 +782,9 @@ default. With a token provider, `ga4gh_sdk::utils::auth::TokenProviderError`
 (in `Other`) means that the pending request was not sent; a prior read-only
 attempt may have received `401`. `AuthConflictError` means the configured
 sources conflict before any request. See [Token providers](#token-providers).
+
+## Compose service operations
+
+See [Compose service operations](service-operations.md) for bounded transport and
+retries, DRS resolution, capability preflight, waiting, pagination, streaming WES
+uploads and TRS workflow bundles.

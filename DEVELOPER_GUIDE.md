@@ -136,7 +136,7 @@ cargo run -p ga4gh-cli --locked -- --help
 ```
 
 The [CLI guide](cli/README.md) describes the configuration file and the
-commands. The [Quick start](README.md#quick-start) shows a local TES server
+commands. The [Quick start](docs/quickstart.md) shows a local TES server
 to try the CLI against.
 
 ## Tests

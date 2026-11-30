@@ -111,7 +111,11 @@ validation:
 nav:
   - Home: README.md
   - Guides:
+      - Installation: docs/installation.md
+      - Local TES quick start: docs/quickstart.md
       - Usage: docs/usage.md
+      - Compose service operations: docs/service-operations.md
+      - Source migration: docs/migration.md
       - Authentication: docs/authentication.md
       - API compatibility: docs/api_compatibility.md
       - Command-line tool: cli/README.md
