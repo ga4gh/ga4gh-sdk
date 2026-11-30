@@ -178,12 +178,48 @@ stable Python snapshot is needed.
 
 ## What an appraisal establishes
 
-The selected profile reports `evidence_only`. It does not establish that the
-current TLS peer is the Attester, provide relay resistance, or authorize a
-protected request. Configured expected nonce/time values do not by themselves
-provide a fresh challenge protocol. Coverage is limited to what the backend
-profile actually appraises; it does not imply application/model/GPU measurement,
-continuous assurance or automatic revocation checks.
+### Current standalone scope
+
+The selected Verifier advertises `scope: evidence_only` in its API metadata.
+This is an implementation scope label, not a RATS-standardized classification.
+The adapter currently exposes standalone `appraise` and advertises an empty
+`binding_profiles` set. The scope describes what the result establishes; it does
+not mean that cryptographic or policy checks are omitted. Their coverage and
+outcome are reported by the Verifier.
+
+This path does not establish that the current TLS peer is the Attester or provide
+connection-binding or relay-resistance guarantees. Configured expected nonce/time
+values do not themselves implement a fresh challenge exchange. An appraisal,
+including a positive one, does not itself authorize a protected request: that
+remains a Relying Party decision.
+
+### Standalone and TLS-bound paths
+
+[#73](https://github.com/ga4gh/ga4gh-sdk/issues/73) supplies the connection-local
+transport context, ownership of the checked connection and protected-traffic
+barrier. [#377](https://github.com/ga4gh/ga4gh-sdk/issues/377) composes that transport
+with an actual Verifier and compatible Attester/Verifier binding profile.
+Authenticated Evidence must commit to locally derived connection expectations;
+obtaining an exporter or separately hashing Evidence beside it is insufficient.
+
+Completing that integration requires actual binding-profile support, including
+upstream Verifier changes where necessary, and truthful capability metadata.
+The current empty binding-profile set cannot satisfy it. The integration can
+then add a TLS-bound verification path while preserving `evidence_only` for
+standalone `appraise`. Its documented guarantees must name the implemented
+profile, supported transport modes, tested deployment and trusted boundary.
+
+| Property | What the TLS-bound integration can change |
+| --- | --- |
+| Binding to the checked TLS connection | #73/#377 can establish it for the selected compatible profile; the protected request must use that same checked connection. |
+| Challenge exchange and freshness | #377 must specify the mechanism and its limits. A fresh response does not by itself prove all underlying measurements were recently generated; see [RFC 9334 section 10](https://www.rfc-editor.org/rfc/rfc9334.html#section-10). |
+| Permission to send protected traffic | The integration enforces the configured Relying Party decision using appraisal and binding outcomes. Appraisal output itself never becomes an authorization decision. |
+| TLS keys and workload inside the attested environment | This needs profile/deployment evidence about the trusted boundary. A synthetic Attester demonstrator does not prove real TEE placement. |
+| Application/model/GPU measurements, continuous assurance and automatic revocation checks | These require their own coverage and implementation; completing #377 does not automatically add them. |
+
+Successful binding may support profile-specific relay-resistance claims within
+the declared trusted boundary. It does not establish where TLS keys were generated
+or where the workload executes merely by associating bytes with a connection.
 
 The [provider guide](README.md#verifier-execution-evidence)
 links the exact backend revision, domain tests and execution evidence. SDK tests

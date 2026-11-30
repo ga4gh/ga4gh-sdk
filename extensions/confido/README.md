@@ -278,19 +278,29 @@ logger, without endpoint, evidence, provider payload or backend error details.
 ## Scope and checks
 
 This is the standalone part of [#72](https://github.com/ga4gh/ga4gh-sdk/issues/72).
-The selected Verifier reports `scope: evidence_only`: its nonce/certificate/log
-binding does not establish TLS session binding or relay resistance. No binding
-profiles are advertised, and a `verify_bound` call fails as unsupported. A
-verified appraisal cannot authorise protected traffic. Verifier integration and
-[TLS session binding (#73)](https://github.com/ga4gh/ga4gh-sdk/issues/73) are parallel
-work streams under [attested TLS (#71)](https://github.com/ga4gh/ga4gh-sdk/issues/71).
-The Service Info observer supplies the GA4GH evidence-source integration.
+The selected Verifier advertises `scope: evidence_only` as backend API metadata,
+not a RATS-standardized classification. The adapter exposes standalone
+`appraise`, advertises no binding profiles, and rejects `verify_bound` as
+unsupported. Its nonce/certificate/log checks do not establish binding to the
+current TLS connection or relay resistance. An appraisal does not itself
+authorise protected traffic; the application remains the Relying Party.
 
-The Verifier evaluates enrolled SNP platform policy and vTPM/IMA evidence; its
-result lists coverage and limitations. It does not establish independent
-freshness, application/model/GPU coverage or automatic revocation/advisory checks.
-This follows the RATS separation between appraisal and the relying party's
-decision; the local result is not a signed transferable token.
+[TLS transport/session binding (#73)](https://github.com/ga4gh/ga4gh-sdk/issues/73)
+and [the integration/demonstrator (#377)](https://github.com/ga4gh/ga4gh-sdk/issues/377)
+can add a separate TLS-bound path with compatible Attester/Verifier support.
+The existing standalone path can retain `evidence_only`. Exporter access alone
+is insufficient, and a profile with no binding support cannot satisfy that
+integration. See [standalone versus TLS-bound guarantees](architecture.md#standalone-and-tls-bound-paths).
+These work streams belong to [attested TLS (#71)](https://github.com/ga4gh/ga4gh-sdk/issues/71).
+The Service Info observer supplies the Evidence source, not connection binding.
+
+The Verifier evaluates enrolled SNP platform policy and vTPM/IMA Evidence; its
+result lists coverage and limitations. Neither the current path nor completing
+#377 automatically establishes application/model/GPU coverage, continuous
+assurance or automatic revocation/advisory checks. Freshness and the placement
+of TLS keys/workloads require explicit profile/deployment guarantees; a synthetic
+demonstrator does not prove real TEE placement. The local result is not a signed
+transferable token.
 
 Run `make confido-extension`, then `make confido-python PYTHON=python` with a
 matching base SDK wheel installed. The native smoke test makes one completed
