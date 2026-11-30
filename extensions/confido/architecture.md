@@ -7,9 +7,10 @@ page describes the roles, data flow and boundaries of that integration.
 
 The implementation supports Evidence appraisal and a separate
 [session-binding fixture path](session-binding.md) through the generic SDK
-connection capability. Confido owns that path's challenges, profile, cryptography
-and permission decision. The SDK owns transport effects and opaque extension
-calls. Actual hardware Attester/Verifier composition remains in
+connection capability. The upstream Confido crate owns its binding transcript
+and cryptographic verification. The extension selects the fixture parameters,
+generates challenges and maps typed verification outcomes to permission and ABI
+statuses. The SDK owns transport effects and opaque extension calls. Actual hardware Attester/Verifier composition remains in
 [#377](https://github.com/ga4gh/ga4gh-sdk/issues/377).
 
 ## RATS vocabulary

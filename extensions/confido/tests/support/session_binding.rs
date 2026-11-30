@@ -8,7 +8,9 @@ pub mod session_binding;
 use ga4gh_sdk::utils::{configuration::Configuration, extension_manager::ExtensionManager};
 use ring::signature::KeyPair;
 use serde_json::{json, Value};
-use session_binding::{fixture, BindingContext};
+#[path = "binding_fixture.rs"]
+mod fixture;
+use fixture::BindingContext;
 use sha2::{Digest, Sha256};
 use std::sync::{Arc, Mutex};
 use tokio::{
@@ -126,7 +128,7 @@ impl Peer {
             "name":"confido", "required":true,
             "capabilities":{(ga4gh_extension_protocol::connection::CAPABILITY):[1]},
             "configuration":{"session_binding":{
-                "profile":fixture::PROFILE, "bootstrap_path":"attest",
+                "bootstrap_path":"attest",
                 "verification_key": signing_key.public_key().as_ref(), "root_certificate_pem": cert.cert.pem()
             }}
         }]));

@@ -3,15 +3,36 @@
 Confido supplies `prepare` and `complete` under the generic
 `ga4gh.transport.connection` revision 1 capability. Its installation and enablement
 activate the SDK connection gate within the selected registry scope. The SDK
-knows the transport contract; Confido owns challenges, binding encodings, evidence
-signatures, appraisal, failure statuses and permission to send application traffic.
+knows the transport contract. The adapter owns configuration, challenge generation,
+ABI statuses and permission to send application traffic; the portable Confido
+crate owns binding encodings and cryptographic verification.
 The existing standalone `appraise` and Service Info observer keep their contracts.
 
-The initial implementation uses the explicit signed fixture profile below. It
-proves transport behavior without hardware. It does not appraise actual TEE
+The current backend is Confido's signed fixture. It proves transport behavior
+without hardware and does not appraise actual TEE
 evidence. Production Attester/Verifier composition and profile support belong to
 [#377](https://github.com/ga4gh/ga4gh-sdk/issues/377); the portable Verifier's
 standalone supported profiles are unchanged.
+
+## Portable component boundary
+
+The root Cargo workspace pins the upstream
+[Confido component](https://github.com/genxnetwork/confido/blob/8132d90b5720a5bee140552d835586aa923a40c6/verifier/src/session_binding.rs).
+The adapter constructs `SessionBinding::new(verification_key)`, passes a fresh
+locally generated challenge to `prepare`, and maps the returned exporter/body/state
+into the SDK's generic plan. Confido defines the protocol identifier and exporter
+label; service configuration does not supply a profile, session ID or workload ID.
+
+HTTP paths/statuses, CA configuration, outer JSON and ABI operation dispatch stay
+here. A non-200 bootstrap or empty body maps to status 11. Otherwise the adapter
+passes the exact local state, exporter, peer leaf and response body to Confido's
+`complete` and translates its typed outcome. The host enforces TLS 1.3 before this
+callback, so the adapter passes that guarantee as `TlsContext.negotiated_version`.
+
+Verification is deterministic; repeated checks do not create a new freshness or
+admission event. The SDK owns the connection attempt, moves its state into one
+completion call and enforces the original deadline before protected dispatch.
+Confido performs no transport I/O or implicit replay-cache management.
 
 ## Install and configure
 
@@ -32,7 +53,6 @@ Put provider settings under a service's existing `extensions` array:
   "capabilities": {"ga4gh.transport.connection": [1]},
   "configuration": {
     "session_binding": {
-      "profile": "ga4gh-sdk-fixture-v1",
       "bootstrap_path": "attest",
       "verification_key": [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
                            0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
@@ -52,43 +72,58 @@ configuration fails before protected I/O; it never silently falls back to TLS.
 A configuration entry supplies policy; the enabled artifact's capability activates
 its hook without any SDK attestation flag. Rebuild clients after activation.
 
-## Fixture profile v1
+## Fixture protocol
 
-The bootstrap is a credential-free JSON POST with exactly `profile` and a fresh
-32-byte CSPRNG `challenge`. The ordinary exporter label is
-`EXPORTER-ga4gh-sdk-fixture-v1`. Its context is the UTF-8 compact JSON array
-`[profile_id,"server",https_origin,challenge]`, with challenge encoded as byte
-numbers and the origin derived locally. Exporter output is 32 bytes.
+The request, exporter parameters and signed response format are defined by the
+[pinned Confido contract](https://github.com/genxnetwork/confido/blob/8132d90b5720a5bee140552d835586aa923a40c6/docs/session-binding.md#tls-specification-and-fixture-transcript).
+The `profile` value on the wire identifies that protocol, not a peer, TLS session
+or workload. It is supplied and checked by Confido. Applications do not configure
+an identity value to match against it.
 
-The peer independently derives the exporter on its own live TLS connection.
-Its response has `profile`, `binding` (32 bytes), `approved` (boolean) and
-`signature` (64 Ed25519 bytes). Binding is SHA-256 of the concatenation of profile
-identifier UTF-8 bytes, challenge, exporter and authenticated leaf certificate
-SHA-256, in that order. The signed bytes are compact JSON
-`["ga4gh-sdk-fixture-v1",binding,approved]`.
+The bootstrap is a credential-free JSON POST carrying the profile and a fresh
+32-byte challenge. The peer independently derives the ordinary exporter on its
+own live TLS connection and signs its response under the locally pinned fixture
+key. Confido authenticates the signature, compares the commitment with the local
+TLS context and requires the signed approval. A valid binding cannot override a
+signed rejection. Challenges and local state never come from the peer response.
+Each new connection needs its own decision, including sessions with the same
+certificate key. The portable component bounds state, evidence and peer leaf DER
+individually to 64 KiB; the host may enforce stricter outer-message limits.
 
-Confido checks the selected profile, authenticates the signature using the pinned
-fixture key, compares the commitment against locally supplied TLS context and
-requires approval. A valid binding cannot override a rejected appraisal. The
-local challenge/state never comes from the peer response. A new connection always
-needs its own decision, including connections using the same certificate key.
-This is an exporter-bound application exchange, not RFC 9261 or EXPat.
-Cryptographic binding alone does not prove TLS keys or workload placement inside
-an attested boundary; production profiles must establish that independently.
+This is a synthetic exporter-bound exchange, not RFC 9261 or EXPat. Cryptographic
+binding alone does not prove TLS keys or workload placement inside an attested
+boundary; production profiles must establish that independently.
+
+## Pre-merge fixture migration
+
+Earlier versions of this PR required `session_binding.profile` and used an
+SDK-specific fixture protocol. Remove that configuration field and update the
+fixture peer to Confido's pinned default protocol. Both the former value and an
+attempt to set Confido's protocol ID manually are rejected as unknown
+configuration fields, before connection I/O. There is no legacy alias or silent
+protocol fallback. This changes the development fixture, not an attested peer's
+identity; the signing key and TLS hostname/CA remain locally selected trust inputs.
+
+## Provider statuses
 
 | Provider status | Session-binding meaning |
 | --- | --- |
+| 1 | Malformed outer configuration, including the obsolete `profile` setting |
 | 4 | Session binding has not been configured |
 | 11 | Missing evidence / unsuccessful bootstrap HTTP status |
 | 12 | Malformed fixture evidence |
 | 13 | Connection commitment mismatch |
 | 14 | Invalid fixture signature |
 | 15 | Fixture appraisal rejected |
-| 16 | Unsupported binding profile/operation |
+| 16 | Unsupported peer protocol, operation or TLS version |
 | 17 | Invalid binding configuration |
 | 18 | Technical binding failure |
 
 These are Confido adapter statuses, preserved through `ExtensionError.status`.
+`UnsupportedProfile` and `UnsupportedTlsVersion` map to 16. Invalid local context,
+resource limits, internal failures and unknown future categories fail closed as 18.
+Local settings and peer evidence never
+select a different profile automatically.
 The SDK owns only generic transport failures and size limits. It never interprets
 Confido evidence, signing keys, measurements or the meaning of these statuses.
 
@@ -107,6 +142,10 @@ installation, activation, admission and ABI invocation paths. They cover relay
 (including A's exporter with B's fresh challenge), rejected signatures/appraisal,
 missing/malformed/oversized evidence, pending callbacks, deadlines/cancellation,
 concurrent callers, raw-builder bypass, custom clients and lost acknowledgements.
+An exact wire vector checks the pinned component's default protocol, and a live
+regression rejects obsolete profile settings before any connection I/O. The live
+peer has an independent test-only transcript helper;
+production verification and evidence parsing come from the pinned upstream crate.
 [The downstream example](../../docs/downstream.md#required-connection-binding)
 includes a runnable local peer and client. All keys are generated in memory;
 only public keys/certificates and a fixed fixture token enter its configuration.

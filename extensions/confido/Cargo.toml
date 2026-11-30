@@ -10,7 +10,6 @@ crate-type = ["cdylib"]
 
 [dependencies]
 ring.workspace = true
-sha2.workspace = true
 confido-core.workspace = true
 ga4gh-extension-runtime.workspace = true
 ga4gh-extension-protocol.workspace = true
@@ -23,6 +22,7 @@ confido-core.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+sha2.workspace = true
 rcgen = { workspace = true, features = ["ring", "pem"] }
 rustls = { workspace = true, features = ["ring", "std", "tls12"] }
 tokio-rustls = { workspace = true, features = ["ring"] }

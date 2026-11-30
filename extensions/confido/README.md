@@ -2,8 +2,10 @@
 
 `confido` exposes `appraise` in `ga4gh.attestation.verifier` revision 1 and
 `on_response` in `ga4gh.service-info.observer` revision 1. It uses the
-[Confido Verifier](https://github.com/genxnetwork/confido/tree/dc5b3633385a92ebcff447a849c7b7cdd6c0047a/verifier),
-pinned to upstream commit `dc5b3633385a92ebcff447a849c7b7cdd6c0047a`.
+[Confido Verifier](https://github.com/genxnetwork/confido/tree/8132d90b5720a5bee140552d835586aa923a40c6/verifier),
+pinned to upstream commit `8132d90b5720a5bee140552d835586aa923a40c6`.
+The same portable crate owns the session-binding protocol and signature checks;
+this extension adapts GA4GH settings, JSON/ABI operations and admission results.
 The adapter uses the [shared native runtime](../../extension-runtime/README.md)
 and SDK loader for installation, capability negotiation, instances and calls in
 Rust and Python. It has no separate binding package.
@@ -76,7 +78,7 @@ Loading it executes trusted native code with the host application's privileges.
 ## Method contract
 
 Pass the exact bytes of upstream's
-[verification-input-v2 envelope](https://github.com/genxnetwork/confido/blob/dc5b3633385a92ebcff447a849c7b7cdd6c0047a/schemas/verification-input-v2.json).
+[verification-input-v2 envelope](https://github.com/genxnetwork/confido/blob/8132d90b5720a5bee140552d835586aa923a40c6/schemas/verification-input-v2.json).
 It has `schema_version: 2`, base64-encoded report, AMD chain, VCEK, reference and
 policy bytes, plus the caller's expected nonce and evaluation time. The evidence
 profile is `azure-snp-vtpm-ima/1`, wire version 1. The caller selects policy, trust
@@ -171,7 +173,7 @@ Configure the observer with two independently selected local inputs:
 ```
 
 `appraisal.verifier` is Confido's
-[`verifier-configuration-v1`](https://github.com/genxnetwork/confido/blob/dc5b3633385a92ebcff447a849c7b7cdd6c0047a/schemas/verifier-configuration-v1.json):
+[`verifier-configuration-v1`](https://github.com/genxnetwork/confido/blob/8132d90b5720a5bee140552d835586aa923a40c6/schemas/verifier-configuration-v1.json):
 policy and material without a report or expected context. `appraisal.context`
 uses Confido's explicit nonce/time wire decoder. The adapter owns only this outer
 composition; Confido decodes and validates the two inputs at instance creation.
@@ -301,24 +303,27 @@ The adapter tests cover dispatch, metadata projection, status mapping, local-inp
 routing and byte preservation. Service Info tests use opaque marker JSON and
 exercise collection/missing states and transport-size expansion.
 
-The SDK contains no signed evidence fixtures, AMD certificate chains, vTPM quotes
-or enrolled reference materials. The only sample configuration has empty material
-and the all-zero example policy from Confido's published configuration fixture;
+The SDK contains no signed hardware evidence fixtures, AMD certificate chains,
+vTPM quotes or enrolled reference materials. Its TLS fixture generates synthetic
+signatures in memory and retains only an independent peer transcript helper.
+The only sample configuration has empty material and the all-zero example
+policy from Confido's published configuration fixture;
 it exists to exercise initialization and argument forwarding, not appraisal rules.
 Generic loader concurrency/lifetime and host file-permission/cache tests use the
 shared C fixture outside this provider's tests.
 
 Correct positive/negative appraisals, signatures, measurements, expected-context
 semantics, decoder limits and other Verifier behavior belong to Confido's
-[request regressions](https://github.com/genxnetwork/confido/blob/dc5b3633385a92ebcff447a849c7b7cdd6c0047a/verifier/src/request/tests.rs),
-[appraisal tests](https://github.com/genxnetwork/confido/blob/dc5b3633385a92ebcff447a849c7b7cdd6c0047a/verifier/src/verify/tests.rs)
-and [prepared API tests](https://github.com/genxnetwork/confido/blob/dc5b3633385a92ebcff447a849c7b7cdd6c0047a/verifier/src/prepared/tests.rs).
-Their signed synthetic fixtures stay in that repository. The following run
-evidence demonstrates those domain scenarios at the selected Verifier revision.
+[request regressions](https://github.com/genxnetwork/confido/blob/8132d90b5720a5bee140552d835586aa923a40c6/verifier/src/request/tests.rs),
+[appraisal tests](https://github.com/genxnetwork/confido/blob/8132d90b5720a5bee140552d835586aa923a40c6/verifier/src/verify/tests.rs)
+and [prepared API tests](https://github.com/genxnetwork/confido/blob/8132d90b5720a5bee140552d835586aa923a40c6/verifier/src/prepared/tests.rs).
+Their signed synthetic attestation fixtures stay in that repository. The following
+historical execution record covers the previous verifier-only pin; session-binding
+checks for the current component run through this SDK's packaged extension.
 
 ### Verifier execution evidence
 
-Recorded on 2026-11-29 for selected upstream commit
+Recorded on 2026-11-29 for the earlier upstream commit
 [`dc5b3633385a92ebcff447a849c7b7cdd6c0047a`](https://github.com/genxnetwork/confido/tree/dc5b3633385a92ebcff447a849c7b7cdd6c0047a).
 Local locked verifier tests on that revision passed all 29 tests, and
 Clippy with `--all-targets -- -D warnings` passed.

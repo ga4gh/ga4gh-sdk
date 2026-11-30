@@ -580,6 +580,30 @@ async fn denied_or_late_native_completion_prevents_protected_dispatch() {
 }
 
 #[tokio::test]
+async fn obsolete_profile_settings_fail_before_connection_io() {
+    let peer = Peer::start(Mode::Good).await;
+    for value in ["ga4gh-sdk-fixture-v1", "confido-binding-fixture-v1"] {
+        let mut config = peer.config.clone();
+        config.extra.get_mut("extensions").unwrap()[0]["configuration"]["session_binding"]
+            ["profile"] = serde_json::json!(value);
+        let error = Transport::new(&config)
+            .get("service-info", None)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            error.downcast_ref::<ExtensionError>().unwrap().status,
+            Some(1)
+        );
+    }
+    assert_eq!(peer.protected_count(), 0);
+    assert_eq!(
+        peer.accepted_connections
+            .load(std::sync::atomic::Ordering::SeqCst),
+        0
+    );
+}
+
+#[tokio::test]
 async fn invalid_configuration_and_unsupported_http_features_fail_before_io() {
     let peer = Peer::start(Mode::Good).await;
     for settings in [
