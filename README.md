@@ -72,7 +72,13 @@ or [TRS registries](python/README.md#using-trs).
 
 ### CLI
 
-Add a TES section to `~/.ga4gh-cli/config.json`, keeping any existing sections:
+Create the configuration directory:
+
+```sh
+mkdir -p ~/.ga4gh-cli
+```
+
+Then add a TES section to `~/.ga4gh-cli/config.json`, keeping any existing sections:
 
 ```json
 {
@@ -152,14 +158,19 @@ these guides with the Rust and Python API references.
 
 ## Development
 
-From a clone of this repository, with the pinned Rust toolchain and platform
-build dependencies installed, run:
+From a clone of this repository, install the pinned Rust toolchain and platform
+build dependencies as described in the [developer setup](DEVELOPER_GUIDE.md#set-up-a-development-environment).
+With CPython 3.11 or newer, set up the repository tools and run the checks:
 
 ```sh
-make check
+python3 -m venv .venv
+. .venv/bin/activate
+python utils/dependencies/manage.py setup --group dev
+make check PYTHON=python
 ```
 
-This runs formatting, Clippy, the workspace build and the default tests.
+The setup helper installs the repository-pinned uv and Python tools.
+`make check` runs dependency checks, formatting, Clippy, the workspace build and default tests.
 The [developer guide](DEVELOPER_GUIDE.md) covers setup and repository layout;
 [development](docs/development.md) covers documentation and hooks. Real-service
 suites are [opt-in](tests/README.md). Generated models are maintained through the

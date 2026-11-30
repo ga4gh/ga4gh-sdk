@@ -21,6 +21,10 @@ linked issues own current remediation status.
   [`rust-toolchain.toml`](../rust-toolchain.toml) with `rustfmt` and
   `clippy`; `rustup toolchain install` installs it.
 - GNU Make, to use the targets below.
+- CPython 3.11 or newer and the repository-pinned uv/Python tools for
+  `make check` and `make dependency-check`. Follow the
+  [shared tool setup](dependency-management.md#python-tools-and-builds) before
+  running these targets.
 - For coverage: the LLVM tools and
   [cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov):
 

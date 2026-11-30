@@ -45,20 +45,24 @@ Ubuntu, `openssl-libs` on Fedora and RHEL) and CA certificates
 Elsewhere, build from source as below. The binaries aren't signed, so macOS
 may block them until you remove the quarantine attribute
 (`xattr -d com.apple.quarantine ga4gh-cli`). For example, on Linux x86-64,
-download 0.1.0, check it against the release's `SHA256SUMS` and, optionally,
-its build provenance, then unpack it and run it:
+download 0.1.0, check it against the release's `SHA256SUMS` and verify its build
+provenance, then unpack it and run it. This example requires the GitHub CLI (`gh`).
+The subshell stops on a failed download or verification before extraction or execution:
 
 ```sh
-version=0.1.0
-target=x86_64-unknown-linux-gnu
-archive="ga4gh-cli-$version-$target.tar.gz"
-base="https://github.com/ga4gh/ga4gh-sdk/releases/download/v$version"
-curl --fail --location --remote-name "$base/$archive"
-curl --fail --location --remote-name "$base/SHA256SUMS"
-sha256sum --check --ignore-missing SHA256SUMS
-gh attestation verify "$archive" --repo ga4gh/ga4gh-sdk  # needs the GitHub CLI
-tar -xzf "$archive"
-"ga4gh-cli-$version-$target/ga4gh-cli" --version
+(
+  set -eu
+  version=0.1.0
+  target=x86_64-unknown-linux-gnu
+  archive="ga4gh-cli-$version-$target.tar.gz"
+  base="https://github.com/ga4gh/ga4gh-sdk/releases/download/v$version"
+  curl --fail --location --remote-name "$base/$archive"
+  curl --fail --location --remote-name "$base/SHA256SUMS"
+  sha256sum --check --ignore-missing SHA256SUMS
+  gh attestation verify "$archive" --repo ga4gh/ga4gh-sdk
+  tar -xzf "$archive"
+  "ga4gh-cli-$version-$target/ga4gh-cli" --version
+)
 ```
 
 The archive unpacks into the directory `ga4gh-cli-<version>-<target>`, with

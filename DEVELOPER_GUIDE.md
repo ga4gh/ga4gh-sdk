@@ -105,20 +105,33 @@ Other top-level folders:
    [`rust-toolchain.toml`](rust-toolchain.toml) pins the Rust version with
    `rustfmt` and `clippy`.
 
-4. Run the standard checks to confirm the setup:
+4. Install CPython 3.11 or newer and set up the repository's Python tools:
 
    ```sh
-   make check
+   python3 -m venv .venv
+   . .venv/bin/activate
+   python utils/dependencies/manage.py setup --group dev
+   ```
+
+   The helper installs the pinned uv and tools from the shared lock.
+   Keep the environment active for the following commands; see
+   [dependency management](docs/dependency-management.md#python-tools-and-builds).
+
+5. Run the standard checks to confirm the setup:
+
+   ```sh
+   make check PYTHON=python
    ```
 
    This runs `cargo fmt --check`, Clippy, the workspace build and the unit
-   and documentation tests. Some tests start mock HTTP servers on the
-   loopback interface, so the environment must allow local sockets.
+   and documentation tests, plus dependency-policy and lock checks that use
+   Python and uv. Some tests start mock HTTP servers on the loopback interface,
+   so the environment must allow local sockets.
 
-5. Optionally, install the pre-commit hooks as described in
+6. Optionally, install the pre-commit hooks as described in
    [Development](docs/development.md#pre-commit-hooks).
 
-For the Python bindings, you also need CPython 3.11 or newer; see
+To build and test the Python bindings, see
 [Work on the Python bindings](#work-on-the-python-bindings).
 
 ## Build and run
