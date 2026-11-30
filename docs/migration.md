@@ -4,6 +4,18 @@ Use these notes when adapting older SDK integrations to the current source API.
 The sections group changes by the affected API contract. For a released API,
 read the documentation at its matching [release tag](https://github.com/ga4gh/ga4gh-sdk/tags).
 
+## Required TLS connection binding
+
+Connection admission is now an extension capability. Build `Configuration` using
+constructors, then select `extension_registry` for programmatic configurations;
+file-loaded configurations use the sibling registry automatically. An enabled
+provider supplies its exchange and decision. Provider-specific settings live
+under its `extensions[].configuration`, not in an SDK-wide attestation field.
+Create custom builders through that transport's builder methods, then use its
+`send_once` when a hook is selected. Foreign-client builders are unsupported.
+See [the generic transport contract](session-binding.md) and
+[Confido configuration](../extensions/confido/session-binding.md).
+
 ## API roots and errors
 
 Configs that previously used only the host must include the service path prefix

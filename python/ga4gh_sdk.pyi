@@ -118,6 +118,15 @@ class Configuration:
         """
     def clear_auth(self) -> None:
         """Removes every credential source, the token provider included."""
+    def set_extension_registry(self, path: str | None = None) -> None:
+        """Selects the registry of enabled connection extensions for future clients.
+
+        Enabling an installed extension authorizes trusted native code execution.
+        `from_file()` selects its sibling `extensions.json` automatically.
+
+        Args:
+            path: Registry path, or None for no automatic extension discovery.
+        """
     def get_extra(self) -> _JSONObject:
         """Gives the keys of the configuration file section that the SDK doesn't use.
 

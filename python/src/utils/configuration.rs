@@ -202,6 +202,18 @@ impl PyConfiguration {
         self.inner.timeouts.as_seconds().into_iter().collect()
     }
 
+    /// Selects the registry of enabled connection extensions for future clients.
+    ///
+    /// Enabling an installed extension authorizes trusted native code execution.
+    /// `from_file()` selects its sibling `extensions.json` automatically.
+    ///
+    /// Args:
+    ///     path: Registry path, or None for no automatic extension discovery.
+    #[pyo3(signature = (path=None))]
+    pub fn set_extension_registry(&mut self, path: Option<String>) {
+        self.inner.extension_registry = path.map(std::path::PathBuf::from);
+    }
+
     /// Gives the keys of the configuration file section that the SDK doesn't use.
     ///
     /// The values are as they are in the file, so don't log them if they can hold

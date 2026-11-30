@@ -8,6 +8,13 @@ The adapter uses the [shared native runtime](../../extension-runtime/README.md)
 and SDK loader for installation, capability negotiation, instances and calls in
 Rust and Python. It has no separate binding package.
 
+## Session binding
+
+Enabling this provider also advertises a generic SDK connection hook. Configure
+its binding policy before making service requests; missing/unsupported binding
+configuration fails closed. See [session binding](session-binding.md) for the
+fixture profile, activation, statuses, trusted boundary and runnable checks.
+
 ## Background
 
 Confido originated as a GENXT initiative exploring confidential computing and

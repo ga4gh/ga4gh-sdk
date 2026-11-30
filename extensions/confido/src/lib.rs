@@ -1,4 +1,6 @@
 //! Appraise Evidence through the Verifier; Relying Party decisions stay with callers.
+mod session_binding;
+use ga4gh_extension_protocol::connection;
 use ga4gh_extension_protocol::service_info::{self as observer, Artifact, Reply};
 use ga4gh_extension_runtime::{Failure, Provider};
 use serde::{Deserialize, Serialize};
@@ -15,6 +17,8 @@ const UNSUPPORTED_PROFILE: i32 = 4;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ConfigurationInput {
+    #[serde(default, deserialize_with = "session_binding::configured")]
+    session_binding: Option<session_binding::Settings>,
     #[serde(default, deserialize_with = "configured_appraisal")]
     appraisal: Option<AppraisalInput>,
 }
@@ -36,6 +40,7 @@ struct Appraisal {
     context: confido_core::VerificationContext,
 }
 struct Configuration {
+    session_binding: Option<session_binding::SessionBinding>,
     appraisal: Option<Appraisal>,
 }
 
@@ -130,7 +135,15 @@ impl Provider for Configuration {
             })
             .transpose()
             .map_err(Failure::new)?;
-        Ok(Self { appraisal })
+        let session_binding = input
+            .session_binding
+            .map(session_binding::SessionBinding::new)
+            .transpose()
+            .map_err(|error| Failure::new(error as i32))?;
+        Ok(Self {
+            appraisal,
+            session_binding,
+        })
     }
 
     fn invoke(
@@ -140,6 +153,15 @@ impl Provider for Configuration {
         operation: &[u8],
         input: &[u8],
     ) -> Result<Vec<u8>, Failure> {
+        if capability == connection::CAPABILITY.as_bytes() && revision == connection::REVISION {
+            let binding = self
+                .session_binding
+                .as_ref()
+                .ok_or_else(|| Failure::new(UNSUPPORTED_PROFILE))?;
+            return binding
+                .invoke(operation, input)
+                .map_err(|error| Failure::new(error as i32));
+        }
         match (capability, revision, operation) {
             (CAPABILITY, 1, b"appraise") => appraise(input),
             (capability, observer::REVISION, operation)
@@ -166,7 +188,10 @@ mod tests {
 
     #[test]
     fn selective_extraction_preserves_null_and_raw_bytes_among_many_fields() {
-        let config = Configuration { appraisal: None };
+        let config = Configuration {
+            appraisal: None,
+            session_binding: None,
+        };
         let mut response = String::from("{");
         for n in 0..50_000 {
             response.push_str(&format!("\"field{n}\":0,"));

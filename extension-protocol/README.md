@@ -89,5 +89,16 @@ and 64 MiB of retained encoded replies. The host owns those limits, endpoint
 correlation, private temporary files and record lifetime, safe failure logging,
 ordering and cancellation. Sharing this codec does not move those policies.
 
-Results are advisory observations. This protocol defines neither an evidence
+Service Info results are advisory observations. That protocol defines neither an evidence
 schema nor attestation appraisal, TLS session binding, or request admission.
+
+## Connection capability
+
+[`connection`](src/connection.rs) defines `ga4gh.transport.connection` revision 1.
+An enabled provider receives `prepare` with an HTTPS origin and returns a bounded
+transport plan. After a credential-free bootstrap POST on the owned TLS socket,
+`complete` receives opaque local state, actual exporter bytes, authenticated leaf
+certificate DER, HTTP status and response bytes. It returns `{ "allow": true }`
+to permit the originating request; any other result fails closed.
+The types have no evidence or provider-specific policy model. See the
+[host contract](../docs/session-binding.md) for limits, lifecycle and activation.

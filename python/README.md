@@ -97,6 +97,12 @@ GA4GH_TRS_PUBLIC_TESTS=1 pytest tests/test_trs_public.py
 | Service Registry | Available in the Rust SDK, not yet as a Python client class. |
 | Native extension manager | Explicit C ABI v1 installation, resolution, modules, instances and invocation handles through `ExtensionManager`. `ExtensionInstance.invoke(..., max_output_bytes=n)` bounds native replies before copying. Native calls release the GIL; raw pointers are not exposed. The separate `ga4gh-workflow` distribution supplies workflow-specific types. See the [extension guide](../docs/extensions.md#python). |
 
+Enabled extensions advertising the generic connection capability activate the
+[shared transport gate](../docs/session-binding.md). `Configuration.from_file()`
+selects the sibling registry; `set_extension_registry(path)` selects a registry
+for programmatic configurations. Provider configuration stays in the service's
+`extensions` entries. See [Confido session binding](../extensions/confido/session-binding.md).
+
 The Python API is maintained by hand; a new Rust SDK method or model does not
 appear in Python automatically. For each SDK change, decide whether to expose
 it here, then update the wrapper, this table, and the mock-backed tests and

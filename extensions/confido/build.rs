@@ -18,7 +18,7 @@ fn main() {
     let descriptor = json!({
         "name": "confido", "version": env!("CARGO_PKG_VERSION"),
         "abi_version": 1, "target": env::var("TARGET").unwrap(),
-        "capabilities": {"ga4gh.attestation.verifier": [1], (CAPABILITY): [REVISION]},
+        "capabilities": {"ga4gh.attestation.verifier": [1], (CAPABILITY): [REVISION], (ga4gh_extension_protocol::connection::CAPABILITY): [1]},
         "capability_metadata": {"ga4gh.attestation.verifier": {"1": {
             "operations": ["appraise"],
             "input_schema": format!("confido.verification-input/{}", confido_core::INPUT_SCHEMA_VERSION),

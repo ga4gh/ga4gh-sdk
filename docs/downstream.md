@@ -20,6 +20,34 @@ field on tasks, and a separate service that offers `GET /quota`.
 | [`tests/downstream.rs`](../examples/downstream-sdk/tests/downstream.rs) | Tests of all three against a mock service |
 | [`examples/confido-appraise.rs`](../examples/downstream-sdk/examples/confido-appraise.rs) | Calls an installed Confido extension through the existing loader, carrying opaque input bytes without a Confido dependency |
 | [`examples/confido-service-info.rs`](../examples/downstream-sdk/examples/confido-service-info.rs) | Attaches a raw Service Info observer and reads per-endpoint extension records without an evidence model in the SDK |
+| [`examples/session-bound-request.rs`](../examples/downstream-sdk/examples/session-bound-request.rs) | Sends a request through required TLS connection admission using caller-selected configuration |
+
+## Required connection binding
+
+From the repository root, start the local fixture peer in one terminal. Choose
+a new output path: the peer refuses to overwrite an existing file.
+
+```sh
+mkdir -p target/session-binding-demo
+python3 extensions/confido/package.py --debug target/confido-package
+cargo run --locked -p ga4gh-confido-extension --example session-binding-peer -- target/session-binding-demo/config.json
+```
+
+It generates test keys in memory and writes a service configuration containing
+the public certificate, public signing key and fixed fixture token. In a second
+terminal, run the downstream example from the repository root:
+
+```sh
+cargo run --manifest-path examples/downstream-sdk/Cargo.toml \
+  --example session-bound-request -- target/session-binding-demo/config.json TES
+```
+
+The peer installs and enables Confido in the demo directory registry. The client prints
+service info only after a successful fixture binding and appraisal; admission
+failure exits unsuccessfully before sending that protected request. The profile
+is a transport test fixture and does not verify TEE evidence.
+Stop the peer with Ctrl-C when finished. See
+[the Confido profile contract](../extensions/confido/session-binding.md) for binding encodings and limits.
 
 ## Dependencies
 

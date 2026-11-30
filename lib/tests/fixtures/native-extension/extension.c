@@ -42,10 +42,15 @@ static void pause_ms(void) {
 #else
 #define OBSERVER_CAPS ""
 #endif
+#ifdef CONNECTION_FIXTURE
+#define CONNECTION_CAPS ",\"ga4gh.transport.connection\":[1]"
+#else
+#define CONNECTION_CAPS ""
+#endif
 
 static const char descriptor[] =
     "{\"name\":\"" PLUGIN_NAME "\",\"version\":\"" PLUGIN_VERSION
-    "\",\"target\":\"" TARGET_TRIPLE "\",\"abi_version\":1,\"capabilities\":{\"test\":[1,2]" OBSERVER_CAPS "}}";
+    "\",\"target\":\"" TARGET_TRIPLE "\",\"abi_version\":1,\"capabilities\":{\"test\":[1,2]" OBSERVER_CAPS CONNECTION_CAPS "}}";
 
 typedef struct {
     unsigned char *configuration;
@@ -140,6 +145,41 @@ static int32_t invoke(
 ) {
     Instance *instance = (Instance *)handle;
     int32_t status = 0;
+#ifdef CONNECTION_FIXTURE
+    if (bytes_equal(capability, "ga4gh.transport.connection") && revision == 1) {
+        const char *path;
+        if (bytes_equal(operation, "prepare")) {
+            path = CONNECTION_PREFIX ".plan";
+        } else if (bytes_equal(operation, "complete")) {
+            touch_file(CONNECTION_PREFIX ".entered", "entered");
+            if (!wait_for_release(CONNECTION_PREFIX ".release")) {
+                return 10;
+            }
+            path = CONNECTION_PREFIX ".decision";
+        } else {
+            return 9;
+        }
+        FILE *file = fopen(path, "rb");
+        if (!file || fseek(file, 0, SEEK_END)) {
+            abort();
+        }
+        long length = ftell(file);
+        if (length < 0 || length > 1024 * 1024 || fseek(file, 0, SEEK_SET)) {
+            abort();
+        }
+        output->data = malloc((size_t)length);
+        output->len = (size_t)length;
+        if (!output->data || fread(output->data, 1, output->len, file) != output->len) {
+            abort();
+        }
+        fclose(file);
+        instance->pending_buffers++;
+        if (bytes_equal(operation, "complete")) {
+            touch_file(CONNECTION_PREFIX ".finished", "finished");
+        }
+        return 0;
+    }
+#endif
 #ifdef OBSERVER_ECHO_FIXTURE
     if (bytes_equal(capability, "ga4gh.service-info.observer") && revision == 1 &&
         bytes_equal(operation, "on_response")) {

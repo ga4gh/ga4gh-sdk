@@ -117,6 +117,7 @@ nav:
       - Compose service operations: docs/service-operations.md
       - Source migration: docs/migration.md
       - Authentication: docs/authentication.md
+      - Connection admission: docs/session-binding.md
       - API compatibility: docs/api_compatibility.md
       - Command-line tool: cli/README.md
       - Python bindings: python/README.md
