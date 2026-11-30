@@ -186,7 +186,7 @@ Its observable result is a successful `service-info` request below that root.
 | --- | --- | --- | --- |
 | Static | Yes | Yes | Each claim matches `lib/src/utils/transport.rs` (`EndpointError::InvalidBase`) and `lib/src/utils/configuration.rs` (userinfo rejected as an authentication source). |
 | Local behavior | Yes | Yes | See the table below. Every claim held. |
-| Fresh install | Yes, for a new user | Partly | A fresh `rustup` toolchain 1.97.0 and `cargo build --locked -p ga4gh-cli` failed in `openssl-sys` on a host without OpenSSL development headers. [Build from source](../../README.md#build-from-source) lists only Rust and Git. The build passed after `OPENSSL_DIR` pointed to an existing OpenSSL 3 installation. No release binaries exist yet, so that path was not tested. |
+| Fresh install | Yes, for a new user | Partly | A fresh `rustup` toolchain 1.97.0 and `cargo build --locked -p ga4gh-cli` failed in `openssl-sys` on a host without OpenSSL development headers. [Build from source](../installation.md#build-from-source) lists only Rust and Git. The build passed after `OPENSSL_DIR` pointed to an existing OpenSSL 3 installation. No release binaries exist yet, so that path was not tested. |
 | Live service | Only for the identity check and real gateway prefixes | No | Path resolution does not need a live service. The step "check the identity fields" stays unverified. |
 
 The local check ran the debug CLI from the base revision. A local mock TES

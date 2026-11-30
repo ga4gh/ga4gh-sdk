@@ -9,7 +9,7 @@ The Rust library also provides a `ServiceInfo` client (see the
 ## Installation
 
 Releases include ready-made binaries; see
-[Download the CLI](../README.md#download-the-cli). To build from source, run
+[Download the CLI](../docs/installation.md#download-the-cli). To build from source, run
 from the repository root:
 
 ```sh
@@ -879,6 +879,16 @@ use `tes create --format json` or `wes run --format json` and parse the `id`
 or `run_id` field in the calling program. For an ID shown in a table, the
 JSONL exports retain its original value: `tes list --all --format jsonl` and
 `wes list --all --format jsonl`.
+
+### Streaming task and run lists
+
+The CLI streams `tes list --all --format jsonl` and `wes list --all --format
+jsonl` through caller-owned writers, with one JSON object per stdout line.
+`--max-pages` and `--max-items` bound work; limits or later failures preserve
+emitted records, report a resume checkpoint on stderr and return a nonzero exit
+code. Reusable CLIs use `dispatch_to` or
+`dispatch_with_config_to`; existing buffered dispatch remains available for
+ordinary commands.
 
 ### Undefined states
 

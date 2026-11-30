@@ -79,7 +79,7 @@ pub async fn task_usage(&self, id: &str) -> ga4gh_sdk::Result<TaskUsage> {
 - For other methods, headers or bodies, `request_builder` returns a
   `reqwest::RequestBuilder` for a path beneath the root, and
   `request_response` returns the response with its status and headers; see
-  [Advanced transport](../README.md#advanced-transport). For a dynamic token
+  [Bound transport and retries](service-operations.md#bound-transport-and-retries). For a dynamic token
   provider, use `authorized_request_builder()` instead.
 - An error status comes back as `ga4gh_sdk::Error::Http`, holding an
   `HttpError`, and an invalid body as `ga4gh_sdk::Error::Parse`; see

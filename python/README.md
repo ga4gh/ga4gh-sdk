@@ -31,7 +31,7 @@ workspace, locked tooling and dependency updates.
 To build the bindings from source:
 
 - CPython 3.11 or newer (PyPy and free-threaded builds are not supported)
-- The [Rust toolchain](../README.md#installation)
+- The [Rust toolchain](../docs/installation.md#build-from-source)
 
 The bindings use rustls, so unlike the library's default build, building them
 with maturin needs no OpenSSL development files or `pkg-config` on Linux.
@@ -109,7 +109,7 @@ a new Rust API needs a Python counterpart.
 the [usage guide](../docs/usage.md#api-root-base_path)).
 
 Run this example from `python/` after starting Funnel and Docker as described
-in the [quick start](../README.md#quick-start). The checked-in task is
+in the [quick start](../docs/quickstart.md). The checked-in task is
 [`examples/tes-hello.json`](../examples/tes-hello.json) from the repository
 root, so its path from `python/` is `../examples/tes-hello.json`. It runs
 `echo` in an Alpine container without external storage.
