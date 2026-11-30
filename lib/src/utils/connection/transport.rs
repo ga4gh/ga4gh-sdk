@@ -95,7 +95,11 @@ pub(crate) async fn send(
         .timeout()
         .copied()
         .unwrap_or(config.timeouts.request);
-    let deadline = crate::utils::operation::Operation::new(budget).deadline;
+    let request_deadline = crate::utils::operation::Operation::new(budget).deadline;
+    let deadline = crate::utils::operation::current_deadline()
+        .map_or(request_deadline, |operation| {
+            operation.min(request_deadline)
+        });
     match tokio::time::timeout_at(
         deadline,
         exchange(transport, policy, request, sent, deadline),
@@ -170,11 +174,17 @@ async fn exchange(
                 .map_err(|_| crate::Error::other(Failure::Configuration))?;
         }
     } else {
-        for cert in rustls_native_certs::load_native_certs().certs {
-            roots
-                .add(cert)
-                .map_err(|_| crate::Error::other(Failure::Configuration))?;
-        }
+        // Native trust-store access may block on disk or an OS service. Keep it
+        // off the executor, under the same bounded blocking-work limit.
+        roots = super::blocking(|| {
+            let mut roots = rustls::RootCertStore::empty();
+            for cert in rustls_native_certs::load_native_certs().certs {
+                roots.add(cert).map_err(|_| Failure::Configuration)?;
+            }
+            Ok(roots)
+        })
+        .await
+        .map_err(crate::Error::other)?;
     }
     if roots.is_empty() {
         return Err(crate::Error::other(Failure::Configuration));
@@ -326,6 +336,13 @@ async fn exchange(
             loop {
                 let error: crate::error::BoxError =
                     match tokio::time::timeout_at(deadline, body.frame()).await {
+                        // Ready buffered frames can beat timeout's timer poll.
+                        // Check before accepting bytes or end-of-stream too.
+                        _ if tokio::time::Instant::now() >= deadline => std::io::Error::new(
+                            std::io::ErrorKind::TimedOut,
+                            "request deadline exceeded",
+                        )
+                        .into(),
                         Ok(Some(Ok(frame))) => {
                             if let Ok(data) = frame.into_data() {
                                 return Some((

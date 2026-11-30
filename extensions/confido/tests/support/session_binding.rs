@@ -30,6 +30,8 @@ pub enum Mode {
     Stall,
     LoseAck,
     BodyStall,
+    BodyBarrier,
+    BodyTruncated,
     Redirect,
     Oversized,
 }
@@ -49,6 +51,7 @@ pub struct Peer {
     pub observations: Arc<Mutex<Vec<Observed>>>,
     pub bootstrapped: Arc<Notify>,
     pub closed: Arc<Notify>,
+    pub body_release: Arc<Notify>,
     server: tokio::task::JoinHandle<()>,
 }
 impl Drop for Peer {
@@ -63,7 +66,12 @@ impl Peer {
     }
 
     pub async fn with_tls(mode: Mode, tls12: bool, no_alpn: bool) -> Self {
-        let cert = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
+        Self::with_host(mode, tls12, no_alpn, "localhost").await
+    }
+
+    pub async fn with_host(mode: Mode, tls12: bool, no_alpn: bool, host: &str) -> Self {
+        let name = host.trim_matches(['[', ']']);
+        let cert = rcgen::generate_simple_self_signed(vec![name.into()]).unwrap();
         let certificate = cert.cert.der().clone();
         let certificate_hash: [u8; 32] = Sha256::digest(certificate.as_ref()).into();
         let key =
@@ -93,11 +101,13 @@ impl Peer {
             )
             .unwrap(),
         );
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let origin = format!(
-            "https://localhost:{}",
-            listener.local_addr().unwrap().port()
-        );
+        let bind_host = if host == "localhost" {
+            "127.0.0.1"
+        } else {
+            name
+        };
+        let listener = TcpListener::bind((bind_host, 0)).await.unwrap();
+        let origin = format!("https://{host}:{}", listener.local_addr().unwrap().port());
         let mut config = Configuration::new(format!("{origin}/api/").parse().unwrap());
         config.bearer_access_token = Some("SECRET-SERVICE-TOKEN".into());
         let directory = tempfile::tempdir().unwrap();
@@ -124,12 +134,14 @@ impl Peer {
         let accepted_connections = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let bootstrapped = Arc::new(Notify::new());
         let closed = Arc::new(Notify::new());
+        let body_release = Arc::new(Notify::new());
         let saved = Arc::new(Mutex::new(None::<Vec<u8>>));
         let server = {
             let observations = observations.clone();
             let accepted_connections = accepted_connections.clone();
             let bootstrapped = bootstrapped.clone();
             let closed = closed.clone();
+            let body_release = body_release.clone();
             tokio::spawn(async move {
                 let mut tasks = tokio::task::JoinSet::new();
                 let mut connection = 0;
@@ -144,6 +156,7 @@ impl Peer {
                     let closed = closed.clone();
                     let saved = saved.clone();
                     let origin = origin.clone();
+                    let body_release = body_release.clone();
                     tasks.spawn(async move {
                         if let Ok(socket) = acceptor.accept(tcp).await {
                             serve(
@@ -156,6 +169,7 @@ impl Peer {
                                 saved,
                                 observations,
                                 bootstrapped,
+                                body_release,
                             )
                             .await;
                         }
@@ -171,6 +185,7 @@ impl Peer {
             observations,
             bootstrapped,
             closed,
+            body_release,
             server,
         }
     }
@@ -227,6 +242,7 @@ async fn serve(
     saved: Arc<Mutex<Option<Vec<u8>>>>,
     observations: Arc<Mutex<Vec<Observed>>>,
     bootstrapped: Arc<Notify>,
+    body_release: Arc<Notify>,
 ) {
     let mut socket = BufReader::new(socket);
     assert_eq!(
@@ -333,7 +349,7 @@ async fn serve(
         if matches!(mode, Mode::LoseAck) {
             return;
         }
-        if matches!(mode, Mode::BodyStall) {
+        if matches!(mode, Mode::BodyStall | Mode::BodyBarrier) {
             if socket
                 .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 12\r\n\r\n")
                 .await
@@ -341,6 +357,13 @@ async fn serve(
                 || socket.flush().await.is_err()
             {
                 return;
+            }
+            if matches!(mode, Mode::BodyBarrier) {
+                body_release.notified().await;
+                if socket.write_all(b"fixture-body").await.is_err() || socket.flush().await.is_err()
+                {
+                    return;
+                }
             }
             let _ = read_request(&mut socket, connection).await;
             return;
@@ -354,11 +377,19 @@ async fn serve(
         let head = format!(
             "HTTP/1.1 {status}\r\nContent-Length: {}\r\nContent-Type: application/json\r\n\r\n",
             body.len()
+                + if matches!(mode, Mode::BodyTruncated) {
+                    10
+                } else {
+                    0
+                }
         );
         if socket.write_all(head.as_bytes()).await.is_err()
             || socket.write_all(body).await.is_err()
             || socket.flush().await.is_err()
         {
+            return;
+        }
+        if matches!(mode, Mode::BodyTruncated) {
             return;
         }
     }

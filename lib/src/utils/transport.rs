@@ -416,19 +416,7 @@ impl Transport {
     // leave the configured API root or replay a submission.
     fn build(config: &Configuration) -> reqwest::Result<Self> {
         let connection = crate::utils::connection::resolve(config).map_err(std::sync::Arc::new);
-        let builder = Client::builder()
-            .connect_timeout(config.timeouts.connect)
-            .timeout(config.timeouts.request)
-            .redirect(reqwest::redirect::Policy::none());
-        let client = if matches!(connection, Ok(None)) {
-            builder.build()?
-        } else {
-            // Only SDK dispatch may use a gated connection; raw builders cannot bypass it.
-            builder
-                .no_proxy()
-                .connector_layer(crate::utils::connection::RejectConnections)
-                .build()?
-        };
+        let client = Self::build_client(config, !matches!(connection, Ok(None)))?;
         Ok(Self {
             config: config.clone(),
             client,
@@ -437,6 +425,22 @@ impl Transport {
             request_owner: Default::default(),
             connection,
         })
+    }
+
+    fn build_client(config: &Configuration, reject_connections: bool) -> reqwest::Result<Client> {
+        let builder = Client::builder()
+            .connect_timeout(config.timeouts.connect)
+            .timeout(config.timeouts.request)
+            .redirect(reqwest::redirect::Policy::none());
+        if !reject_connections {
+            builder.build()
+        } else {
+            // Only SDK dispatch may use a gated connection; raw builders cannot bypass it.
+            builder
+                .no_proxy()
+                .connector_layer(crate::utils::connection::RejectConnections)
+                .build()
+        }
     }
 
     /// Inject a configured client, for connection budgets, TLS and downstream use.
@@ -462,13 +466,21 @@ impl Transport {
     }
 
     fn assemble(config: &Configuration, client: Client, apply_configured_auth: bool) -> Self {
+        let connection = crate::utils::connection::resolve(config).map_err(std::sync::Arc::new);
+        // Keep an unsupported injected client out of every exposed SDK path,
+        // including direct I/O through client(). SDK dispatch still rejects it.
+        let client = if matches!(connection, Ok(None)) {
+            client
+        } else {
+            Self::build_client(config, true).expect("default HTTP client initialization failed")
+        };
         Self {
             config: config.clone(),
             client,
             apply_configured_auth,
             caller_owned_client: true,
             request_owner: Default::default(),
-            connection: crate::utils::connection::resolve(config).map_err(std::sync::Arc::new),
+            connection,
         }
     }
 

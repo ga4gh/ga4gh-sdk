@@ -58,8 +58,9 @@ used through the existing C ABI v1 `invoke` function:
 
 The native provider is trusted code in the host process. The host cannot make an
 always-allow implementation enforce a domain policy. Each operation gets its own
-provider instance. Native calls run outside the executor with at most 16 active
-calls, including calls whose request future was dropped. Late completions cannot
+provider instance. Native calls and system trust-store loads run outside the
+executor with at most 16 active calls, including work whose request future was
+dropped. Late completions cannot
 reach protected dispatch; they release their owned instance when they finish.
 
 Bootstrap bodies and local state are bounded to 64 KiB, native JSON messages to
@@ -89,7 +90,9 @@ A TLS fork is unnecessary. The tradeoff is one fresh connection per request.
 | Caller-owned reqwest clients/builders | Rejected before I/O when a gate is selected |
 | SDK request builders | Direct `.send()` is blocked; use their transport’s `send_once` |
 
-Absolute deadlines include native calls, handshake, bootstrap, decision and body
+The transport captures the enclosing `Operation::run` absolute deadline, including
+nested operations, without restarting its remaining duration. Absolute deadlines
+include native calls, handshake, bootstrap, decision and body
 I/O. Cancellation/dropped futures stop local dispatch and close the socket;
 blocking native code can finish in the background without authorizing anything.
 A failed gate precedes submission. After protected dispatch, lost acknowledgement

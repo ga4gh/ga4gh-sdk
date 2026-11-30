@@ -301,15 +301,33 @@ async fn raw_builders_and_injected_clients_cannot_bypass_required_mode() {
         .send()
         .await
         .is_err());
+    let trusted_client = || {
+        let pem = peer.config.extra["extensions"][0]["configuration"]["session_binding"]
+            ["root_certificate_pem"]
+            .as_str()
+            .unwrap();
+        reqwest::Client::builder()
+            .add_root_certificate(reqwest::Certificate::from_pem(pem.as_bytes()).unwrap())
+            .build()
+            .unwrap()
+    };
     for injected in [
-        Transport::with_client(&peer.config, reqwest::Client::new()),
-        Transport::with_client_and_configured_auth(&peer.config, reqwest::Client::new()),
+        Transport::with_client(&peer.config, trusted_client()),
+        Transport::with_client_and_configured_auth(&peer.config, trusted_client()),
     ] {
         let error = injected.get("service-info", None).await.unwrap_err();
         assert!(matches!(
             error.downcast_ref::<ConnectionError>(),
             Some(ConnectionError::Unsupported)
         ));
+        assert!(injected
+            .client()
+            .post(peer.config.base_path.join("tasks").unwrap())
+            .bearer_auth("SECRET-TOKEN")
+            .body("SECRET-BODY")
+            .send()
+            .await
+            .is_err());
     }
     let foreign = reqwest::Client::builder()
         .proxy(reqwest::Proxy::all("http://127.0.0.1:9").unwrap())
@@ -670,4 +688,117 @@ async fn expired_request_cannot_dispatch_when_native_permission_is_already_ready
         .await
         .unwrap();
     assert_eq!(peer.protected_count(), 0);
+}
+
+#[tokio::test]
+async fn truncated_protected_submission_body_is_ambiguous_without_replay() {
+    let peer = Peer::start(Mode::BodyTruncated).await;
+    let mut options = RequestOptions::new(Duration::from_secs(60));
+    options.safety = ReplaySafety::NonReplayable;
+    options.retry.max_attempts = 3;
+    let error = Transport::new(&peer.config)
+        .request_with_policy(reqwest::Method::POST, "tasks", None, None, &options)
+        .await
+        .unwrap_err();
+    assert!(
+        error.downcast_ref::<AmbiguousSubmissionError>().is_some(),
+        "{error}"
+    );
+    assert_eq!(peer.protected_count(), 1);
+}
+
+#[tokio::test]
+async fn ip_san_services_keep_ip_address_certificate_authentication() {
+    for host in ["127.0.0.1", "[::1]"] {
+        if host == "[::1]" && std::net::TcpListener::bind("[::1]:0").is_err() {
+            continue;
+        }
+        let peer = Peer::with_host(Mode::Good, false, false, host).await;
+        Transport::new(&peer.config)
+            .get("service-info", None)
+            .await
+            .unwrap();
+        assert_eq!(peer.protected_count(), 1);
+    }
+}
+
+#[tokio::test]
+async fn scoped_operation_deadline_survives_nested_operations_and_response_return() {
+    use futures_util::FutureExt;
+    use ga4gh_sdk::utils::operation::Operation;
+    let peer = Peer::start(Mode::BodyStall).await;
+    let mut config = peer.config.clone();
+    config.timeouts.request = Duration::from_secs(180);
+    let operation = Operation::new(Duration::from_secs(120));
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(61)).await;
+    tokio::time::resume();
+    let child = Operation::new(Duration::from_secs(180));
+    let transport = Transport::new(&config);
+    let mut response = operation
+        .run(child.run(transport.request_response(
+            reqwest::Method::GET,
+            "service-info",
+            None,
+            None,
+        )))
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(61)).await;
+    tokio::time::resume();
+    let result = response.chunk().now_or_never();
+    assert!(
+        matches!(result, Some(Err(_))),
+        "response extended the parent deadline"
+    );
+    drop(response);
+    tokio::time::timeout(Duration::from_secs(30), peer.closed.notified())
+        .await
+        .unwrap();
+    assert_eq!(peer.protected_count(), 1);
+}
+
+#[tokio::test]
+async fn ready_buffered_response_frames_cannot_beat_an_expired_deadline() {
+    use futures_util::future::poll_fn;
+    use std::{
+        future::Future,
+        task::{Context, Poll},
+    };
+    let peer = Peer::start(Mode::BodyBarrier).await;
+    let transport = Transport::new(&peer.config);
+    let mut response = transport
+        .request_response(reqwest::Method::GET, "service-info", None, None)
+        .await
+        .unwrap();
+    let wake = poll_fn(|cx| {
+        Poll::Ready(Arc::new(AdmissionWake {
+            parent: cx.waker().clone(),
+            ready: tokio::sync::Notify::new(),
+        }))
+    })
+    .await;
+    let waker = futures_util::task::waker_ref(&wake);
+    let mut chunk = Box::pin(response.chunk());
+    assert!(
+        poll_fn(|_| Poll::Ready(chunk.as_mut().poll(&mut Context::from_waker(&waker))))
+            .await
+            .is_pending()
+    );
+    peer.body_release.notify_one();
+    tokio::time::timeout(Duration::from_secs(30), wake.ready.notified())
+        .await
+        .unwrap();
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(61)).await;
+    tokio::time::resume();
+    assert!(chunk.await.is_err());
+    drop(response);
+    tokio::time::timeout(Duration::from_secs(30), peer.closed.notified())
+        .await
+        .unwrap();
+    assert_eq!(peer.protected_count(), 1);
 }

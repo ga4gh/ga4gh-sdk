@@ -97,9 +97,16 @@ pub(crate) fn resolve(config: &Configuration) -> Result<Option<Policy>, Connecti
         return Ok(None);
     };
     let manager = ExtensionManager::open(path)?;
+    select(&entries, manager)
+}
+
+fn select(
+    entries: &ServiceExtensionsConfiguration,
+    manager: ExtensionManager,
+) -> Result<Option<Policy>, ConnectionError> {
     let required = Capabilities::from([(CAPABILITY.to_owned(), vec![REVISION])]);
     for entry in entries.entries().iter().filter(|e| e.required) {
-        manager.resolve(
+        manager.resolve_from_snapshot(
             &entry.extension_name,
             entry.version.as_deref(),
             None,
@@ -117,7 +124,7 @@ pub(crate) fn resolve(config: &Configuration) -> Result<Option<Policy>, Connecti
         // hook supplied by a different explicitly selected release.
         let candidate = entry
             .map(|entry| {
-                manager.resolve(
+                manager.resolve_from_snapshot(
                     &installed.name,
                     entry.version.as_deref(),
                     None,
@@ -141,7 +148,7 @@ pub(crate) fn resolve(config: &Configuration) -> Result<Option<Policy>, Connecti
         if policy.is_some() {
             return Err(ConnectionError::Configuration);
         }
-        let resolved = manager.resolve(
+        let resolved = manager.resolve_from_snapshot(
             &installed.name,
             None,
             Some(&manifest.artifact.digest),
@@ -227,6 +234,34 @@ pub(crate) use transport::{send, RejectConnections, RequestOwner};
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn enabling_after_the_snapshot_cannot_erase_a_required_gate() {
+        use crate::utils::extension::ExtensionErrorKind;
+        let directory = tempfile::tempdir().unwrap();
+        let library = directory.path().join("provider.bin");
+        std::fs::write(&library, b"opaque metadata fixture").unwrap();
+        let manifest = serde_json::json!({
+            "manifest_version":1, "name":"sample", "version":"1.0.0",
+            "target":crate::utils::extension::HOST_TARGET, "abi_version":1,
+            "digest":crate::utils::extension::hash_artifact(&library).unwrap(),
+            "path":library, "capabilities":{(CAPABILITY):[1]},
+        });
+        let path = directory.path().join("manifest.json");
+        std::fs::write(&path, manifest.to_string()).unwrap();
+        let registry = directory.path().join("extensions.json");
+        let mut manager = ExtensionManager::open(&registry).unwrap();
+        manager.add_extension(path).await.unwrap();
+        let stale = ExtensionManager::open(&registry).unwrap();
+        manager.enable_extension("sample").unwrap();
+        let entries = serde_json::from_value(serde_json::json!([{
+            "name":"sample", "required":true, "capabilities":{(CAPABILITY):[1]},
+        }]))
+        .unwrap();
+        assert!(matches!(select(&entries, stale),
+            Err(ConnectionError::Extension(error)) if error.kind == ExtensionErrorKind::Disabled));
+        assert!(select(&entries, manager).unwrap().is_some());
+    }
 
     #[test]
     fn host_causes_remain_inspectable_without_appearing_in_diagnostics() {
