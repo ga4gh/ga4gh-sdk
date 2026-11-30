@@ -1,16 +1,12 @@
 # Confido extension
 
 `confido` exposes `appraise` in `ga4gh.attestation.verifier` revision 1 and
-`on_response` in `ga4gh.service-info.observer` revision 1. It calls the actual
+`on_response` in `ga4gh.service-info.observer` revision 1. It uses the
 [Confido Verifier](https://github.com/genxnetwork/confido/tree/dc5b3633385a92ebcff447a849c7b7cdd6c0047a/verifier),
-pinned to upstream integration commit `dc5b3633385a92ebcff447a849c7b7cdd6c0047a`.
-Prepared verification is merged through [JAN PR #16](https://github.com/jandigitrust/confido/pull/16)
-and synchronized to GENXT. Invocation API ownership is tracked in
-[JAN #14](https://github.com/jandigitrust/confido/issues/14), following merged
-[PR #15](https://github.com/jandigitrust/confido/pull/15). The adapter uses the shared
-native runtime merged in [SDK PR #378](https://github.com/ga4gh/ga4gh-sdk/pull/378).
-The existing SDK loader supplies installation, capability negotiation, instances
-and calls in Rust and Python. There is no separate binding package.
+pinned to upstream commit `dc5b3633385a92ebcff447a849c7b7cdd6c0047a`.
+The adapter uses the [shared native runtime](../../extension-runtime/README.md)
+and SDK loader for installation, capability negotiation, instances and calls in
+Rust and Python. It has no separate binding package.
 
 ## Background
 
@@ -69,8 +65,6 @@ The build wrapper delegates to the SDK's [shared packaging helper](../../docs/ex
 Build prerequisites are the repository's Rust toolchain and Python 3. This creates
 a target-specific C ABI v1 library and a manifest with its SHA-512 digest.
 Loading it executes trusted native code with the host application's privileges.
-The old `confido.ga4gh-sdk-extension.json` and its Rust ABI binary are incompatible;
-rebuild and reinstall explicitly.
 
 ## Method contract
 
@@ -146,20 +140,13 @@ in Rust or `ServiceInfo.with_observers` in Python. Instances can be selected usi
 `ExtensionManager::from_configuration` in Rust. `required: true` enforces instance
 initialisation; interpreting appraisal results remains the application's job.
 
-The SDK passes the entire raw response to `on_response`. The Confido **adapter**
-extracts the top-level `evidence` additional property; its value is the existing
-Evidentia `AttestationResponse` JSON, including TEE report, vTPM quote and
-certificate. This is our extension field, not a field defined by GA4GH. The
-Verifier core receives only the extracted evidence. The SDK knows neither this
-field name nor a TEE/vTPM model. `AttestationResponse` is the upstream type name;
-its input role here is Evidence, not Attestation Results. Exact JSON bytes inside
-`evidence` are preserved; duplicate top-level
-`evidence` fields are rejected as ambiguous.
-
-Migration before release: the former experimental top-level `attestation`
-property is replaced by `evidence`; update producers accordingly. The adapter
-reads only `evidence`, without a legacy-field fallback. This is an SDK adapter
-convention, not a GA4GH- or RATS-standardized JSON property.
+The SDK passes the entire raw response to `on_response`. The Confido adapter
+extracts the top-level `evidence` property and passes its exact JSON bytes to the
+Verifier. The selected profile expects Evidentia's `AttestationResponse` JSON,
+including TEE report, vTPM quote and certificate. The property is an adapter
+convention, not a field standardized by GA4GH or RATS. The generic SDK knows
+neither the field name nor the Evidence model. Duplicate `evidence` keys are
+rejected as ambiguous.
 
 Configure the observer with two independently selected local inputs:
 
@@ -192,10 +179,6 @@ observer hook has no per-request challenge channel: this configuration does not
 issue challenges, update evaluation time or establish freshness. Do not adopt
 policy/material or expected context from the peer response.
 
-Migration: the previous experimental `{"appraisal": <verification-input-v2>}`
-template is no longer accepted. Split its local material/policy into
-`appraisal.verifier`, move its context to `appraisal.context`, and remove its
-report. Standalone `appraise` continues accepting invocation-v2 unchanged.
 [`examples/observer-configuration.json`](examples/observer-configuration.json)
 shows the local configuration shape with empty endorsement/reference inputs and
 all-zero placeholder policy pins. It cannot establish trust in a service; supply
@@ -329,12 +312,11 @@ evidence demonstrates those domain scenarios at the selected Verifier revision.
 ### Verifier execution evidence
 
 Recorded on 2026-11-29 for selected upstream commit
-[`dc5b3633385a92ebcff447a849c7b7cdd6c0047a`](https://github.com/genxnetwork/confido/tree/dc5b3633385a92ebcff447a849c7b7cdd6c0047a),
-merged through [JAN PR #16](https://github.com/jandigitrust/confido/pull/16).
-Local locked verifier tests on that merged revision passed all 29 tests, and
+[`dc5b3633385a92ebcff447a849c7b7cdd6c0047a`](https://github.com/genxnetwork/confido/tree/dc5b3633385a92ebcff447a849c7b7cdd6c0047a).
+Local locked verifier tests on that revision passed all 29 tests, and
 Clippy with `--all-targets -- -D warnings` passed.
 
-The exact merged commit's upstream
+The selected commit's upstream
 [Test CI run 46297784203](https://github.com/genxnetwork/confido/actions/runs/46297784203)
 passed, including the [portable job](https://github.com/genxnetwork/confido/actions/runs/46297784203/job/141455580619):
 locked verifier/client tests, CLI build and dependency guard, installed Python

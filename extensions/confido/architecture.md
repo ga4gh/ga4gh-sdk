@@ -75,9 +75,8 @@ Verifier service or process isolation is implied by the diagram.
    to `ga4gh.service-info.observer` revision 1, operation `on_response`.
 3. The Confido adapter extracts the top-level `evidence` property without
    interpreting the evidence model. The Verifier owns profile-specific parsing,
-   signature checks and appraisal. Its selected profile currently consumes
-   Evidentia's upstream type named `AttestationResponse`; that historical type
-   name denotes the Evidence input here, not Attestation Results.
+   signature checks and appraisal. The selected profile consumes Evidence
+   encoded as Evidentia's `AttestationResponse` JSON.
 4. A prepared Verifier holds locally selected policy/material. The adapter
    supplies the extracted bytes and locally configured expected context for the
    call. Peer-provided fields do not replace that configuration.
@@ -103,11 +102,11 @@ The service response contains an adapter-specific Evidence source:
 ```
 
 This is a partial response illustrating the property, not a complete valid
-Service Info document. `evidence` is our experimental adapter convention; neither
-GA4GH nor RATS standardizes that JSON property or the example payload. The old
-unreleased property `attestation` is replaced by `evidence`, without a fallback.
-Explicit null is passed as Evidence bytes for the backend to appraise; absence
-means that this response supplies no Evidence. Duplicate `evidence` keys fail.
+Service Info document. `evidence` is an adapter-specific convention; neither
+GA4GH nor RATS standardizes that JSON property or the example payload. Its value
+is passed to the Verifier as the Evidence input, preserving exact JSON bytes,
+including explicit null. An absent property means that the response supplies no
+Evidence. Duplicate `evidence` keys fail.
 
 The adapter's local instance configuration is separate:
 
@@ -124,8 +123,8 @@ This illustrates configuration ownership, not a valid backend configuration.
 The [runnable configuration example](examples/observer-configuration.json)
 and [provider guide](README.md#observe-service-info) specify
 the actual contract. `{}` enables collection without appraisal;
-`{"appraisal": null}` is invalid. The backend invocation-v2 field `inputs.report`
-is an existing upstream API name; the adapter does not redefine that API.
+`{"appraisal": null}` is invalid. Standalone `appraise` uses the backend's
+invocation-v2 contract, with Evidence bytes base64-encoded in `inputs.report`.
 
 The host receives a capability envelope:
 
