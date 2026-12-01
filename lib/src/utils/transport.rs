@@ -340,13 +340,13 @@ fn warn_plain_http_credential_once() {
     }
 }
 
-// note: could implement custom certs handling, such as in-TEE generated ephemeral certs
 /// Sends requests below the API root of a [`Configuration`], with its
 /// credentials and time limits.
 ///
 /// Endpoints are paths relative to the API root; requests that would leave it
-/// fail with an [`EndpointError`]. Clones share the HTTP client and its
-/// connections.
+/// fail with an [`EndpointError`]. Ordinary-mode clones share the HTTP client
+/// and its connections. Connection admission uses a fresh, independently checked
+/// TLS connection per request; see [`crate::utils::connection`].
 ///
 /// The configuration is fixed after construction: read it with
 /// [`configuration`](Self::configuration), and build a new transport for
@@ -379,6 +379,12 @@ pub struct Transport {
     config: Configuration,
     client: reqwest::Client,
     apply_configured_auth: bool,
+    caller_owned_client: bool,
+    request_owner: crate::utils::connection::RequestOwner,
+    connection: Result<
+        Option<crate::utils::connection::Policy>,
+        std::sync::Arc<crate::utils::connection::ConnectionError>,
+    >,
 }
 
 impl fmt::Debug for Transport {
@@ -409,12 +415,32 @@ impl Transport {
     // SDK-owned clients never follow redirects implicitly: a redirect can
     // leave the configured API root or replay a submission.
     fn build(config: &Configuration) -> reqwest::Result<Self> {
-        Client::builder()
+        let connection = crate::utils::connection::resolve(config).map_err(std::sync::Arc::new);
+        let client = Self::build_client(config, !matches!(connection, Ok(None)))?;
+        Ok(Self {
+            config: config.clone(),
+            client,
+            apply_configured_auth: true,
+            caller_owned_client: false,
+            request_owner: Default::default(),
+            connection,
+        })
+    }
+
+    fn build_client(config: &Configuration, reject_connections: bool) -> reqwest::Result<Client> {
+        let builder = Client::builder()
             .connect_timeout(config.timeouts.connect)
             .timeout(config.timeouts.request)
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .map(|client| Self::assemble(config, client, true))
+            .redirect(reqwest::redirect::Policy::none());
+        if !reject_connections {
+            builder.build()
+        } else {
+            // Only SDK dispatch may use a gated connection; raw builders cannot bypass it.
+            builder
+                .no_proxy()
+                .connector_layer(crate::utils::connection::RejectConnections)
+                .build()
+        }
     }
 
     /// Inject a configured client, for connection budgets, TLS and downstream use.
@@ -427,6 +453,7 @@ impl Transport {
     /// [`AuthError::CallerOwnedClient`]; use
     /// [`with_client_and_configured_auth`](Self::with_client_and_configured_auth)
     /// to opt in. The caller retains responsibility for redirect policy.
+    /// An enabled connection gate rejects caller-owned clients before I/O.
     pub fn with_client(config: &Configuration, client: Client) -> Self {
         Self::assemble(config, client, false)
     }
@@ -439,15 +466,28 @@ impl Transport {
     }
 
     fn assemble(config: &Configuration, client: Client, apply_configured_auth: bool) -> Self {
+        let connection = crate::utils::connection::resolve(config).map_err(std::sync::Arc::new);
+        // Keep an unsupported injected client out of every exposed SDK path,
+        // including direct I/O through client(). SDK dispatch still rejects it.
+        let client = if matches!(connection, Ok(None)) {
+            client
+        } else {
+            Self::build_client(config, true).expect("default HTTP client initialization failed")
+        };
         Self {
             config: config.clone(),
             client,
             apply_configured_auth,
+            caller_owned_client: true,
+            request_owner: Default::default(),
+            connection,
         }
     }
 
     /// Read-only access to the underlying HTTP client. Requests made through a
     /// clone of it do not acquire SDK-configured authentication automatically.
+    /// In connection admission mode its connector rejects direct I/O; dispatch
+    /// through this transport instead.
     pub fn client(&self) -> &Client {
         &self.client
     }
@@ -530,6 +570,8 @@ impl Transport {
 
     /// Sends exactly once under an absolute operation budget, including body I/O.
     /// Intended for streamed/non-replayable submissions with a deliberate budget.
+    /// With connection admission, `request` must come from this transport's
+    /// request builder methods (or a clone of this transport).
     pub async fn send_once(
         &self,
         request: reqwest::RequestBuilder,
@@ -610,7 +652,10 @@ impl Transport {
                 Ok(Err(error))
                     if attempted
                         && attempt < attempts
-                        && matches!(error, crate::Error::Transport(_)) =>
+                        && (matches!(error, crate::Error::Transport(_))
+                            || error
+                                .downcast_ref::<crate::utils::connection::ProtectedRequestError>()
+                                .is_some()) =>
                 {
                     options
                         .operation
@@ -621,7 +666,10 @@ impl Transport {
                 Ok(Err(error))
                     if attempted
                         && options.safety == ReplaySafety::NonReplayable
-                        && matches!(error, crate::Error::Transport(_)) =>
+                        && (matches!(error, crate::Error::Transport(_))
+                            || error
+                                .downcast_ref::<crate::utils::connection::ProtectedRequestError>()
+                                .is_some()) =>
                 {
                     return Err(crate::Error::other(AmbiguousSubmissionError {
                         reason: error.to_string(),
@@ -689,6 +737,7 @@ impl Transport {
         endpoint: &str,
         allow_provider: bool,
     ) -> crate::Result<reqwest::RequestBuilder> {
+        let gated = self.connection_policy()?.is_some();
         if self.configuration().token_provider.is_some() {
             let sources = self.configuration().static_credentials();
             if !sources.is_empty() {
@@ -723,7 +772,11 @@ impl Transport {
                 ConfiguredAuth::Bearer(token) => request.bearer_auth(token),
             };
         }
-        Ok(request)
+        if gated {
+            self.request_owner.bind(request)
+        } else {
+            Ok(request)
+        }
     }
 
     /// Like [`request_builder`](Self::request_builder), with the token of the
@@ -793,6 +846,14 @@ impl Transport {
         let (client, request) = request.build_split();
         let request = request?;
         let headers = request.headers().clone();
+        if let Some(policy) = self.connection_policy()? {
+            let request = self.request_owner.check(request)?;
+            let response = crate::utils::connection::send(self, &policy, request, sent).await?;
+            if response.status() == reqwest::StatusCode::UNAUTHORIZED {
+                self.reject_token(&headers);
+            }
+            return Ok(response);
+        }
         if let Some(sent) = sent {
             sent.store(true, std::sync::atomic::Ordering::SeqCst);
         }
@@ -801,6 +862,19 @@ impl Transport {
             self.reject_token(&headers);
         }
         Ok(response)
+    }
+
+    fn connection_policy(&self) -> crate::Result<Option<crate::utils::connection::Policy>> {
+        use crate::utils::connection::ConnectionError;
+        match &self.connection {
+            Err(error) => Err(crate::Error::other(
+                crate::utils::connection::StoredFailure(error.clone()),
+            )),
+            Ok(Some(_)) if self.caller_owned_client => {
+                Err(crate::Error::other(ConnectionError::Unsupported))
+            }
+            Ok(policy) => Ok(policy.clone()),
+        }
     }
 
     /// Builds a request with [`authorized_request_builder`](Self::authorized_request_builder)

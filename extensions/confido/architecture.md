@@ -5,9 +5,12 @@ configured native observer, and retain that observer's output. The Confido
 extension uses this mechanism to extract Evidence and invoke a Verifier. This
 page describes the roles, data flow and boundaries of that integration.
 
-The implementation supports Evidence appraisal. Binding the outcome to a
-particular TLS connection and deciding whether to send protected traffic are
-separate work in [#73](https://github.com/ga4gh/ga4gh-sdk/issues/73) and
+The implementation supports Evidence appraisal and a separate
+[session-binding fixture path](session-binding.md) through the generic SDK
+connection capability. The upstream Confido crate owns its binding transcript
+and cryptographic verification. The extension selects the fixture parameters,
+generates challenges and maps typed verification outcomes to permission and ABI
+statuses. The SDK owns transport effects and opaque extension calls. Actual hardware Attester/Verifier composition remains in
 [#377](https://github.com/ga4gh/ga4gh-sdk/issues/377).
 
 ## RATS vocabulary

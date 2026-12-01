@@ -247,6 +247,9 @@ fn display_url(url: &Url) -> String {
 /// methods rather than a struct literal, which breaks when a field is added.
 #[derive(Clone)]
 pub struct Configuration {
+    /// Registry whose enabled connection extensions apply to this service.
+    /// File-loaded configurations use the sibling `extensions.json` automatically.
+    pub extension_registry: Option<std::path::PathBuf>,
     /// The API root; endpoint paths are resolved below it, with or without a trailing slash.
     /// Query strings and fragments are not supported in the API root.
     pub base_path: Url,
@@ -360,6 +363,7 @@ impl fmt::Debug for Configuration {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         // Listing all fields makes the compiler ask how to print any new one.
         let Configuration {
+            extension_registry,
             base_path,
             user_agent,
             basic_auth,
@@ -372,6 +376,7 @@ impl fmt::Debug for Configuration {
             token_audience,
         } = self;
         f.debug_struct("Configuration")
+            .field("extension_registry", extension_registry)
             .field("base_path", &display_url(base_path))
             .field("user_agent", user_agent)
             .field("basic_auth", basic_auth)
@@ -425,6 +430,7 @@ impl Configuration {
     /// A new instance of Configuration.
     pub fn new(base_path: Url) -> Self {
         Configuration {
+            extension_registry: None,
             base_path,
             user_agent: Some("GA4GH SDK".to_owned()),
             basic_auth: None,
@@ -770,7 +776,11 @@ impl Configuration {
         profile: Option<&str>,
         section: &str,
     ) -> crate::Result<Self> {
-        Self::from_provider(Self::sources(path, profile, section)?)
+        let path = path.as_ref();
+        let mut config = Self::from_provider(Self::sources(path, profile, section)?)?;
+        config.extension_registry =
+            Some(std::path::absolute(path)?.with_file_name("extensions.json"));
+        Ok(config)
     }
 
     /// Deserializes an optional extra setting using the caller's schema.
@@ -807,6 +817,7 @@ impl Default for Configuration {
     /// This is used to define a configuration for a server that is running on your localhost
     fn default() -> Self {
         Configuration {
+            extension_registry: None,
             base_path: Url::parse("http://localhost").unwrap(),
             user_agent: Some("GA4GH SDK".to_owned()),
             basic_auth: None,
@@ -1510,6 +1521,7 @@ mod tests {
         assert_eq!(
             format!("{:?}", config_with_markers()),
             "Configuration { \
+             extension_registry: None, \
              base_path: \"https://api.example.com/v1/\", \
              user_agent: Some(\"GA4GH SDK\"), \
              basic_auth: Some(BasicAuth { username: <redacted>, password: Some(<redacted>) }), \
@@ -1528,6 +1540,7 @@ mod tests {
         assert_eq!(
             format!("{:?}", Configuration::default()),
             "Configuration { \
+             extension_registry: None, \
              base_path: \"http://localhost/\", \
              user_agent: Some(\"GA4GH SDK\"), \
              basic_auth: None, \

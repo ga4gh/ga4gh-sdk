@@ -4,6 +4,7 @@
 pub mod acknowledgement;
 pub mod auth;
 pub mod configuration;
+pub mod connection;
 pub mod extension;
 pub mod extension_manager;
 pub mod json_store;

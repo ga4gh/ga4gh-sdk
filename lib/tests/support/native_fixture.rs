@@ -8,7 +8,14 @@ pub fn compile(
     extra: &[(&str, &str)],
     target: &str,
 ) -> PathBuf {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    // Also used by maintained extension crates exercising the SDK host.
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .find(|path| {
+            path.join("extension-abi/include/ga4gh_extension.h")
+                .is_file()
+        })
+        .expect("workspace C fixture header");
     let output = dir.join(format!("{name}-{version}{}", std::env::consts::DLL_SUFFIX));
     let mut build = cc::Build::new();
     build

@@ -9,6 +9,7 @@ description = "Confido appraisal method for the GA4GH extension loader"
 crate-type = ["cdylib"]
 
 [dependencies]
+ring.workspace = true
 confido-core.workspace = true
 ga4gh-extension-runtime.workspace = true
 ga4gh-extension-protocol.workspace = true
@@ -21,9 +22,16 @@ confido-core.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+sha2.workspace = true
+rcgen = { workspace = true, features = ["ring", "pem"] }
+rustls = { workspace = true, features = ["ring", "std", "tls12"] }
+tokio-rustls = { workspace = true, features = ["ring"] }
+cc.workspace = true
+futures-util.workspace = true
+reqwest.workspace = true
 base64.workspace = true
 ga4gh-lib = { workspace = true, features = ["rustls-native-roots"] }
-tokio = { workspace = true, features = ["macros", "rt"] }
+tokio = { workspace = true, features = ["macros", "rt", "test-util"] }
 tempfile.workspace = true
 mockito.workspace = true
 
@@ -37,4 +45,12 @@ required-features = ["native-extension-tests"]
 
 [[test]]
 name = "service_info"
+required-features = ["native-extension-tests"]
+
+[[test]]
+name = "session_binding"
+required-features = ["native-extension-tests"]
+
+[[test]]
+name = "entry_points"
 required-features = ["native-extension-tests"]

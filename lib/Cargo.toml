@@ -31,6 +31,15 @@ tokio-util = { workspace = true, features = ["rt", "io"] }
 httpdate.workspace = true
 sha2.workspace = true
 futures-util.workspace = true
+http.workspace = true
+http-body-util.workspace = true
+hyper = { workspace = true, features = ["client", "http1"] }
+hyper-util = { workspace = true, features = ["tokio"] }
+rustls = { workspace = true, features = ["ring", "std"] }
+rustls-native-certs.workspace = true
+tokio-rustls = { workspace = true, features = ["ring"] }
+tower.workspace = true
+thiserror.workspace = true
 # Maintained fork of serde_yaml; keep the existing Rust import path.
 serde_yaml.workspace = true
 percent-encoding.workspace = true
@@ -47,8 +56,6 @@ reqwest = { workspace = true, features = ["json", "multipart", "stream", "charse
 
 [dev-dependencies]
 cc.workspace = true
-# Polls a reqwest body directly, for a body error in the tests of `error.rs`
-http-body-util.workspace = true
 mockito.workspace = true
 mockall.workspace = true
 tempfile.workspace = true

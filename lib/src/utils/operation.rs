@@ -3,6 +3,16 @@ use std::{error::Error, fmt, future::Future, time::Duration};
 use tokio::time::Instant;
 pub use tokio_util::sync::CancellationToken;
 
+tokio::task_local! {
+    // Set only while an Operation polls its future. Nested operations cannot
+    // extend it; streaming transports capture it before returning a response.
+    static CURRENT_DEADLINE: Instant;
+}
+
+pub(crate) fn current_deadline() -> Option<Instant> {
+    CURRENT_DEADLINE.try_with(|deadline| *deadline).ok()
+}
+
 /// Why an [`Operation`] ended before its work did.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum OperationError {
@@ -48,14 +58,19 @@ impl Operation {
         if self.cancellation.is_cancelled() {
             return Err(OperationError::Cancelled);
         }
-        if Instant::now() >= self.deadline {
+        let deadline = current_deadline().map_or(self.deadline, |parent| parent.min(self.deadline));
+        if Instant::now() >= deadline {
             return Err(OperationError::Deadline);
         }
-        tokio::select! { biased;
-            _ = self.cancellation.cancelled() => Err(OperationError::Cancelled),
-            _ = tokio::time::sleep_until(self.deadline) => Err(OperationError::Deadline),
-            result = future => Ok(result),
-        }
+        CURRENT_DEADLINE
+            .scope(deadline, async {
+                tokio::select! { biased;
+                    _ = self.cancellation.cancelled() => Err(OperationError::Cancelled),
+                    _ = tokio::time::sleep_until(deadline) => Err(OperationError::Deadline),
+                    result = future => Ok(result),
+                }
+            })
+            .await
     }
     /// Sleeps for `delay`, but not beyond the deadline.
     ///

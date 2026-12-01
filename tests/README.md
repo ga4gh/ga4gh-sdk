@@ -26,6 +26,13 @@ Run both suites on their own with:
 cargo test --locked -p ga4gh-lib --test configuration_sources --test json_store
 ```
 
+## Required TLS connection binding
+
+The Confido extension's opt-in `session_binding` and `entry_points` suites use
+a local TLS peer and the actual packaged native provider. Run `make confido-extension`
+for Rust/CLI coverage and the [installed-Python command](../extensions/confido/session-binding.md#run-the-local-checks)
+for binding parity. No TEE hardware or external service is needed.
+
 ## Native extension manager
 
 The SDK's [`extensions.rs`](../lib/tests/extensions.rs) suite covers installation

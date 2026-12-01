@@ -6,6 +6,12 @@ currently provides TES, WES, DRS, TRS and Service Registry commands, and a
 The Rust library also provides a `ServiceInfo` client (see the
 [usage guide](../docs/usage.md)).
 
+Enabled extensions advertising the generic connection capability activate
+[connection admission](../docs/session-binding.md) through the shared Rust
+transport. The registry is `extensions.json` beside the service configuration.
+Provider-specific configuration belongs to the extension, such as
+[Confido session binding](../extensions/confido/session-binding.md).
+
 ## Installation
 
 Releases include ready-made binaries; see

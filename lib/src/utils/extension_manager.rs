@@ -194,8 +194,24 @@ impl ExtensionManager {
         name: &str,
         required: &Capabilities,
     ) -> ExtensionResult<ResolvedExtension> {
+        self.resolve_from_snapshot(name, None, None, required)
+    }
+
+    /// Resolve all parts of a host selection against one metadata snapshot.
+    /// Native admission still rechecks current registration and enablement.
+    pub(crate) fn resolve_from_snapshot(
+        &self,
+        name: &str,
+        version: Option<&str>,
+        digest: Option<&str>,
+        required: &Capabilities,
+    ) -> ExtensionResult<ResolvedExtension> {
         Self::validate_requirements(name, required)?;
-        self.resolve_in(&self.snapshot, name, None, None, required)
+        let requirement = version
+            .map(semver::VersionReq::parse)
+            .transpose()
+            .map_err(|_| ExtensionError::new(ExtensionErrorKind::InvalidMetadata))?;
+        self.resolve_in(&self.snapshot, name, requirement.as_ref(), digest, required)
     }
 
     fn validate_requirements(name: &str, required: &Capabilities) -> ExtensionResult<()> {
