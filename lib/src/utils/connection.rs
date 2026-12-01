@@ -1,5 +1,7 @@
-//! Provider-independent connection admission. The host owns TLS, bounds, lifetime
-//! and dispatch; enabled extensions own the bootstrap protocol and permission.
+//! Generic connection admission through the existing extension registry and ABI.
+//! The host owns TLS, bounds, lifetime and dispatch; enabled extensions own the
+//! bootstrap protocol and permission. Evidence formats and verifier implementations
+//! remain provider details.
 mod transport;
 use crate::utils::{
     configuration::{Configuration, ServiceExtensionsConfiguration},

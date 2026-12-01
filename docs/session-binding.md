@@ -5,10 +5,27 @@ revision 1. An enabled extension prepares a bootstrap exchange and decides wheth
 that connection may carry the originating application request. The SDK owns TLS,
 HTTP, bounds, deadlines, cancellation and the exact socket. Protocol payloads,
 exporter context encoding and permission policy belong to the extension.
+HTTPS encryption and certificate/name authentication do not require an extension;
+the hook adds an application admission decision for the selected TLS connection.
 
 The [Confido extension](../extensions/confido/session-binding.md) uses this hook
 for session binding. No evidence model, attestation profile, signature check,
 provider name or provider-specific failure category is built into the SDK.
+
+## Integration boundary
+
+The transport integrates through the generic connection capability and remains
+independent of evidence formats and verifier implementations. Provider activation
+and invocation use the SDK's existing extension registry and native `invoke` ABI.
+Providers must implement the selected capability revision and its transport
+contract; their verification libraries remain implementation details of the
+provider.
+
+Using the existing extension mechanism keeps registration, enablement, capability
+negotiation and native-instance lifetime on one path. The connection hook has no
+separate direct-verifier callback API. Applications can reuse a provider's
+underlying verification library through that library's own API, as the Confido
+adapter does with its portable component.
 
 ## Activation and scope
 
