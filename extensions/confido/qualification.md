@@ -7,15 +7,55 @@ Confido appraisal C ABI 3 and binding C ABI 1. The generic SDK extension ABI rem
 
 ## Sources and identities
 
+- SDK implementation: `ce80d97b6a349899bc3008f20abe5d9ba1d9677f`.
 - SDK base: `d7e8118a8bdea27f0bc0931aabaebbf2cfcca111`.
 - Confido source: `bdf5f87e5b275fbe9352fb8d2b66406f969af6cc` (merged binding restoration #27).
 - Veraison base: `9648cd9649df6283ad7eba3fbde11960620d2aac`.
 - Embedded Veraison source: `812257e647523a779f1263a288f9da05faaf0bd9c5acd5700c44ee7016b18222`.
 
-Artifact and private generated-configuration digests are recorded below after
-the final local execution. Configuration bodies include synthetic signing keys
-and are deliberately excluded from the repository. Their hashes identify this
-run; they are not production trust inputs or claims of reproducible signatures.
+Executed locally on 2026-12-02 with Rust 1.100.0, Go 1.26.11, CPython 3.13.12
+and glibc 2.35. Python tests use the installed `cp311-abi3` SDK wheel.
+
+| Artifact | Identity |
+| --- | --- |
+| Packaged SDK provider SHA-512 | `4b88d89e8953d9588fba44ce688083d3deeb605565f364b3d7f8789d62b84970bd0142087c3482f5171761a28f184766732ef254f05f129e7cb3c0b6d57993fe` |
+| Embedded Confido library SHA-256 | `1941bb1b2a3732ddd85fa2b0074d980ecffb4623b78af433b7eeae484c22c212` |
+| Embedded notices archive SHA-256 | `23f09bfb7ca406f1e2a4d7ea30b7bb69af96fae01af9a89c4b395c25e19fbd71` |
+| Installed SDK wheel SHA-256 | `b42bfe87bc17166a95320588547df17aad97f9c0d48d5f9465c725c4fcaf9165` |
+
+Private generated configuration bodies contain synthetic signing keys and are
+excluded from Git. Hashes identify this run; they are not production trust inputs
+or reproducible-signature claims.
+
+| Fixture | Configuration SHA-256 | Original request SHA-256 |
+| --- | --- | --- |
+| enrolled | `780ea295e7a7ab119c24455b4a25bafd0aef3d76df1808c80ee39f040ecc6582` | `9479201ae722413b6c88e1b054804c1ef2c74498ee65158b9fdf0cdda01e8290` |
+| measured | `4a5208841ec62ca5a9916ef4793c14f38b36d7efe81e8b202293d19dcc7498fd` | `4fd8a8a66ef65d0ca074b47bed4478c1afee47fdec5f3dca66efb66a338ed8e2` |
+| strict | `f6601c3e0715cc3cf1d3a1744b21667bb76aea3dbd890bb35ad33ad87099dc17` | `569c5b1980f92ea3bd30ca490ae32c37ad76111139901adab187dd2cff4873f8` |
+| measured-negative | `95a35f663185e7242b3fb6741f6a3ae06af5e02f73712b1e32fc520d4db2e9b3` | `354aa58d9256c6389cbfddd4b13fb519a2b94b9403eb0ab31ff163da2069ef38` |
+| strict-negative | `cafeee68c6fef021b608216b08e6f72e1ddf9252bf538256a50e53ec225bc234` | `922acec636bc927375777b2ce54f85c7477abea9be58124f4c9110709297c8e8` |
+
+## Newly executed checks
+
+All passed on the implementation above, with generated artifacts kept outside Git:
+
+- `make check`: formatting, workspace Clippy/build, 880 Rust unit/integration/doc tests.
+- `make dependency-check`: policy, native lock freshness and 12 tooling tests.
+- `make downstream`: standalone consumer Clippy/build and 15 tests; the actual
+  `confido-appraise` example returned `affirming` through the installed provider.
+- `make confido-extension`: 6 adapter unit tests (including load/ABI, buffers,
+  deadline/unique IDs), 3 packaged appraisal tests, 4 Service Info tests,
+  CLI admission and all 22 live TLS gate tests. The installed-Python entry point
+  is intentionally run by the next target.
+- `make confido-python`: 3 installed Python appraisal/observer/parity tests and
+  the installed Python required-binding entry point, including signed denial,
+  replay and invalid signature categories.
+- Default installed Python SDK suite: 710 passed, 2 opt-in skips, 3 subtests.
+
+The first appraisal run exposed a thread-cleanup crash; the resident-provider fix
+is included above and the same scenario passes. The initial TLS helper also
+omitted connection capability negotiation; it now requests revision 1 explicitly.
+The system-temp exhaustion attempt is recorded below and excluded from passes.
 
 ## Verification boundary
 
