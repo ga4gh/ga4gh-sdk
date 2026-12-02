@@ -225,3 +225,62 @@ async fn distinct_native_selections_are_isolated_across_threads() {
         task.join().unwrap();
     }
 }
+
+/// The host bounds the envelope independently of its decoded request/token.
+#[tokio::test]
+async fn maximum_request_survives_admission_base64_expansion() {
+    let (_dir, manager) = manager().await;
+    let resolved = resolve(&manager);
+    let instance = unsafe {
+        manager.create_instance(
+            &resolved,
+            &serde_json::to_vec(&configuration("measured")).unwrap(),
+        )
+    }
+    .unwrap();
+    let mut request = fixture("measured", "request.json");
+    request.resize(confido_core::MAX_TOKEN, b' ');
+    let result: Value =
+        serde_json::from_slice(&instance.invoke(CAPABILITY, "appraise", &request).unwrap())
+            .unwrap();
+    assert_eq!(tier(&result), "affirming");
+    let admission = serde_json::to_vec(
+        &json!({"request_base64":STANDARD.encode(&request), "token":result["token"]}),
+    )
+    .unwrap();
+    assert!(admission.len() > confido_core::MAX_TOKEN);
+    let admitted: Value =
+        serde_json::from_slice(&instance.invoke(CAPABILITY, "admit", &admission).unwrap()).unwrap();
+    assert_eq!(admitted, result);
+    request.push(b' ');
+    assert_eq!(
+        instance
+            .invoke(CAPABILITY, "appraise", &request)
+            .unwrap_err()
+            .status,
+        Some(1)
+    );
+    let oversized = serde_json::to_vec(
+        &json!({"request_base64":STANDARD.encode(&request), "token":result["token"]}),
+    )
+    .unwrap();
+    assert_eq!(
+        instance
+            .invoke(CAPABILITY, "admit", &oversized)
+            .unwrap_err()
+            .status,
+        Some(1)
+    );
+    let oversized_token = serde_json::to_vec(&json!({
+        "request_base64":STANDARD.encode(fixture("measured", "request.json")),
+        "token":"A".repeat(confido_core::MAX_TOKEN + 1)
+    }))
+    .unwrap();
+    assert_eq!(
+        instance
+            .invoke(CAPABILITY, "admit", &oversized_token)
+            .unwrap_err()
+            .status,
+        Some(1)
+    );
+}

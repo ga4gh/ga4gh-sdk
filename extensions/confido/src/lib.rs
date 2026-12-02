@@ -14,6 +14,7 @@ use serde_json::{json, value::RawValue};
 
 const CAPABILITY: &[u8] = b"ga4gh.attestation.verifier";
 const MAX_BYTES: usize = confido_core::MAX_TOKEN;
+const MAX_ENVELOPE: usize = 64 * 1024 * 1024;
 
 /// Only safe, bounded classifications cross provider failures/observer records.
 #[derive(Debug, Serialize)]
@@ -300,6 +301,13 @@ impl Configuration {
         operation: &[u8],
         input: &[u8],
     ) -> Result<Vec<u8>, ProviderFailure> {
+        // Only EAR admission carries both an encoded request and a token.
+        // Keep the original input bound on every other operation.
+        if input.len() > MAX_BYTES
+            && !(capability == CAPABILITY && revision == 2 && operation == b"admit")
+        {
+            return Err(failure(1, "adapter", "resource_limit"));
+        }
         if capability == connection::CAPABILITY.as_bytes() && revision == connection::REVISION {
             let binding = self
                 .session_binding
@@ -345,6 +353,11 @@ impl Configuration {
             }
             let input: Admission = serde_json::from_slice(input)
                 .map_err(|_| failure(1, "adapter", "invalid_input"))?;
+            if input.request_base64.len() > MAX_BYTES.div_ceil(3) * 4
+                || input.token.len() > MAX_BYTES
+            {
+                return Err(failure(1, "adapter", "resource_limit"));
+            }
             let request = STANDARD
                 .decode(input.request_base64)
                 .map_err(|_| failure(1, "adapter", "invalid_input"))?;
@@ -355,7 +368,8 @@ impl Configuration {
 }
 
 impl Provider for Configuration {
-    const MAX_INPUT: usize = MAX_BYTES;
+    const MAX_INPUT: usize = MAX_ENVELOPE;
+    const MAX_CONFIGURATION: usize = MAX_BYTES;
     const INVALID_INPUT: i32 = 1;
     const PANIC_STATUS: i32 = 3;
     fn create(bytes: &[u8]) -> Result<Self, Failure> {

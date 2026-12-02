@@ -65,6 +65,19 @@ runtime memory; they do not imply process isolation. Input/output caps and SDK
 serialization apply at the adapter boundary. Native relative appraisal deadlines
 bound calls; host cancellation does not terminate a synchronous native call.
 
+## Decision: cancellation under SDK ABI 1
+
+The host serializes invocation and destruction on an instance. Its ABI carries
+no per-call cancellation callback or out-of-band attempt handle. A `cancel`
+operation invoked on that same instance would wait behind synchronous appraisal
+and could not interrupt it. This migration therefore maps the supported mechanism:
+the configured native relative deadline bounds appraisal, SDK host cancellation
+abandons its waiting operation, and instance destruction drains the native call.
+It does not advertise interruptible native appraisal. Wiring Confido's cancel
+entry point requires a future host interface that can reach it during invocation;
+loading the symbol alone would not implement cancellation. This is the explicit
+limit required by SDK #390, rather than a claim of host-triggered native cancel.
+
 ## Transport and observer limits
 
 Service Info observation supplies no fresh challenge exchange and cannot alone

@@ -50,11 +50,23 @@ def main():
     source = native_source(args.confido_source)
     # Both compiler paths are authoring tools; runtime invocation never spawns
     # them. Confido's builder verifies its pinned embedded Veraison checkout.
-    subprocess.run([sys.executable, str(source / "scripts/build_native.py")], cwd=source, check=True, shell=False)
+    # Authoring only: current interpreter and a tracked script in the clean
+    # pinned checkout above. argv is passed literally; no shell or peer data.
+    subprocess.run(  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit, python.lang.security.audit.dangerous-subprocess-use-tainted-env-args
+        [sys.executable, str(source / "scripts/build_native.py")],
+        cwd=source, check=True, shell=False,
+    )
     notices = source / ".artifacts/native/native-notices.zip"
     # Reuse the pinned owner's attribution collector in an isolated authoring
     # process; the output path is an argv value, never interpolated Python code.
-    subprocess.run([sys.executable, "-c", "from pathlib import Path; import sys; from release_manifest import native_notices; native_notices(Path(sys.argv[1]))", str(notices)], cwd=source / "scripts", check=True, shell=False)
+    # The code is constant and imports the pinned owner's collector. The
+    # destination is a literal argv value, never shell or interpolated code.
+    subprocess.run(  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit, python.lang.security.audit.dangerous-subprocess-use-tainted-env-args
+        [sys.executable, "-c",
+         "from pathlib import Path; import sys; from release_manifest import native_notices; native_notices(Path(sys.argv[1]))",
+         str(notices)],
+        cwd=source / "scripts", check=True, shell=False,
+    )
     dependency = source_dependency()
     os.environ.update(CONFIDO_NATIVE_LIBRARY=str(source / ".artifacts/native/libconfido.so"),
                       CONFIDO_NATIVE_NOTICES=str(notices),

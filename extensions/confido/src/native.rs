@@ -3,7 +3,11 @@
 use crate::{failure, invocation, ProviderFailure, MAX_BYTES};
 use libloading::Library;
 use serde::Deserialize;
-use std::{ffi::c_void, io::Write, sync::OnceLock};
+use std::{
+    ffi::c_void,
+    io::Write,
+    sync::{Mutex, OnceLock},
+};
 
 include!(concat!(env!("OUT_DIR"), "/module.rs"));
 
@@ -35,6 +39,10 @@ struct Runtime {
 #[cfg(target_os = "linux")]
 fn pin_provider() -> Result<(), &'static str> {
     use std::{ffi::CStr, os::unix::ffi::OsStrExt, path::Path};
+    static PINNED: OnceLock<()> = OnceLock::new();
+    if PINNED.get().is_some() {
+        return Ok(());
+    }
     let mut info = std::mem::MaybeUninit::<libc::Dl_info>::zeroed();
     // SAFETY: dladdr inspects our own function address; its filename belongs to
     // the currently loaded, SDK-approved provider, never caller/peer input.
@@ -56,6 +64,7 @@ fn pin_provider() -> Result<(), &'static str> {
         let library = Library::new(path).map_err(|_| "native_unavailable")?;
         Box::leak(Box::new(library));
     }
+    let _ = PINNED.set(());
     Ok(())
 }
 #[cfg(not(target_os = "linux"))]
@@ -134,9 +143,37 @@ impl Runtime {
         }
     }
 }
+/// Serialize initialization and retain successes. A transient filesystem or
+/// loader failure must not poison later independently requested operations.
+struct RuntimeCache {
+    ready: OnceLock<Runtime>,
+    loading: Mutex<()>,
+}
+impl RuntimeCache {
+    const fn new() -> Self {
+        Self {
+            ready: OnceLock::new(),
+            loading: Mutex::new(()),
+        }
+    }
+    fn get_or_load(
+        &self,
+        load: impl FnOnce() -> Result<Runtime, &'static str>,
+    ) -> Result<&Runtime, &'static str> {
+        if let Some(runtime) = self.ready.get() {
+            return Ok(runtime);
+        }
+        let _loading = self.loading.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(runtime) = self.ready.get() {
+            return Ok(runtime);
+        }
+        let runtime = load()?;
+        Ok(self.ready.get_or_init(|| runtime))
+    }
+}
 fn runtime() -> Result<&'static Runtime, &'static str> {
-    static RUNTIME: OnceLock<Result<Runtime, &'static str>> = OnceLock::new();
-    RUNTIME.get_or_init(Runtime::load).as_ref().map_err(|e| *e)
+    static CACHE: RuntimeCache = RuntimeCache::new();
+    CACHE.get_or_load(Runtime::load)
 }
 
 // The native allocation is released even if Rust copying unwinds. Only the
@@ -387,6 +424,34 @@ mod tests {
         *len = 1;
         12 // Native deadline; even an error-owned output must be freed.
     }
+    fn fake_runtime() -> Runtime {
+        Runtime {
+            init,
+            new,
+            selection,
+            verify: deadline,
+            close,
+            free,
+            binding_new: new,
+            binding_prepare: binding,
+            binding_complete: binding,
+            binding_close: close,
+            binding_free: free,
+        }
+    }
+    #[test]
+    fn transient_load_failure_can_recover_and_success_is_reused() {
+        let cache = RuntimeCache::new();
+        assert_eq!(
+            cache.get_or_load(|| Err("native_unavailable")).err(),
+            Some("native_unavailable")
+        );
+        let first = cache.get_or_load(|| Ok(fake_runtime())).unwrap();
+        let second = cache
+            .get_or_load(|| panic!("successful module must be reused"))
+            .unwrap();
+        assert!(std::ptr::eq(first, second));
+    }
     #[test]
     fn owned_outputs_are_freed_on_copy_rejection_and_unwind() {
         let before = FREED.load(Ordering::SeqCst);
@@ -406,19 +471,7 @@ mod tests {
             };
             panic!("controlled output-copy unwind");
         });
-        let runtime = Box::leak(Box::new(Runtime {
-            init,
-            new,
-            selection,
-            verify: deadline,
-            close,
-            free,
-            binding_new: new,
-            binding_prepare: binding,
-            binding_complete: binding,
-            binding_close: close,
-            binding_free: free,
-        }));
+        let runtime = Box::leak(Box::new(fake_runtime()));
         {
             let mut engine = Engine {
                 runtime,

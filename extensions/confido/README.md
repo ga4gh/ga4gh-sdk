@@ -80,6 +80,14 @@ uses the existing integrity path. Metadata exposes the actual Confido revision,
 native module/notices digests, ABI versions and supported contexts. The `notices`
 operation returns a ZIP as `{"media_type":"application/zip","archive_base64":"..."}`.
 
+At runtime, extraction uses a private temporary file and requires a filesystem
+that permits executable mappings. If the system temp directory is `noexec`, set
+`TMPDIR` to a private directory on an executable filesystem **before starting the
+SDK process**, for example `TMPDIR=/path/to/private-exec-tmp python client.py`.
+Only embedded bytes are loaded; this setting does not select a verifier library.
+Filesystem/loader failures return `native_unavailable`, and later independent
+calls may retry after the condition is corrected. Successful loads are reused.
+
 Ordinary SDK/CLI builds do not link Confido. Ordinary workspace builds compile
 the thin Rust adapter without embedding Go; use the packaging wrapper to obtain
 an appraising/binding artifact. Unpackaged adapters fail explicitly when a
@@ -165,8 +173,10 @@ Default SDK exceptions omit those private payloads. Signed negative appraisal
 is operation success with native tier/vector and original EAR preserved. The
 application's later rejection is its own decision, not a native invocation error.
 
-Input is bounded at 16 MiB; native output is copied only after checking its size,
-and is freed exactly once on every path. Observer replies allow 64 MiB to account
+Configuration and ordinary operation input are bounded at 16 MiB. `admit` allows
+a 64 MiB JSON envelope to accommodate base64 expansion; decoded request and EAR
+remain bounded at 16 MiB each. Native output is copied only after checking its
+size and is freed exactly once on every path. Observer replies allow 64 MiB to account
 for JSON string escaping under the existing host cap. Each engine owns monotonic
 attempt IDs. The SDK serializes a provider instance and drains active calls
 before close. Confido enforces the configured relative deadline. Host cancellation

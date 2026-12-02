@@ -36,6 +36,12 @@ Confido performs no transport I/O or implicit replay-cache management.
 
 ## Install and configure
 
+Authoring requires Linux x86_64/glibc, C tooling, Python 3.11+, the repository
+Rust toolchain, and the Go toolchain selected by the pinned Confido `go.mod`.
+See [build prerequisites](README.md#build-and-install). Runtime callers need no
+Go tools. Native extraction requires executable temporary storage; use the
+[documented `TMPDIR` setting](README.md#build-and-install) on `noexec` systems.
+
 Build the package and install it in the registry beside the service configuration:
 
 ```sh
@@ -129,7 +135,8 @@ Confido evidence, signing keys, measurements or the meaning of these statuses.
 
 ## Run the local checks
 
-From the repository root with the documented Rust/Python development tools:
+From the repository root with the Rust/Python, C and pinned Confido Go
+authoring tools described above:
 
 ```sh
 make confido-extension

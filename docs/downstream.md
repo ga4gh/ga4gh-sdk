@@ -39,7 +39,9 @@ binding contract.
 
 ## Required connection binding
 
-From the repository root, start the local fixture peer in one terminal. Choose
+Install the [Confido authoring prerequisites](../extensions/confido/README.md#build-and-install),
+including the Go toolchain selected by the pinned Confido `go.mod`. From the
+repository root, start the local fixture peer in one terminal. Choose
 a new output path: the peer refuses to overwrite an existing file.
 
 ```sh

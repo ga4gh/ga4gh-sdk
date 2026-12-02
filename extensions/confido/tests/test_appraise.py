@@ -143,6 +143,15 @@ class ConfidoIntegration(unittest.TestCase):
                 self.assertEqual(association["request_sha256"], hashlib.sha256(request).hexdigest())
                 admission = {"request_base64": base64.b64encode(request).decode(), "token":result["token"]}
                 self.assertEqual(json.loads(instance.invoke(CAPABILITY, "admit", json.dumps(admission).encode())), result)
+                if case["name"] == "measured":
+                    # Admission's envelope must fit base64 expansion without
+                    # relaxing the native request's original 16 MiB bound.
+                    large_request = request.ljust(16 << 20, b" ")
+                    large_result = json.loads(instance.invoke(CAPABILITY, "appraise", large_request))
+                    envelope = json.dumps({"request_base64":base64.b64encode(large_request).decode(),
+                                           "token":large_result["token"]}).encode()
+                    self.assertGreater(len(envelope), 16 << 20)
+                    self.assertEqual(json.loads(instance.invoke(CAPABILITY, "admit", envelope)), large_result)
                 # Caller keys/expectations are independently configured. No private
                 # native signing configuration is needed for result admission.
                 del configuration["appraisal"]["native"]
