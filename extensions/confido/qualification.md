@@ -93,6 +93,13 @@ request/token regression. All passed. The first CI candidate also passed all CI
 jobs apart from the review findings addressed here; current-head CI/review remains
 in the PR checks and threads rather than being inferred from that historical run.
 
+The two remaining scanner findings were traced to the taint rule's
+`focus-metavariable: $CMD`: its suppression belongs on the argv-list span,
+separately from the call-span audit annotation. Local Opengrep 2.1.0 with the
+official two subprocess rules reproduces two findings in the previous file and
+zero in the corrected file, with no scan errors. Only the audited annotation
+locations changed; all four packaging unit tests passed again.
+
 | Artifact | Identity |
 | --- | --- |
 | SDK provider SHA-512 | `b5f351c093d9e7c2094687faf5c61ea5d2359f3b4a0f0d292235c51804756b77df20ca40bde96516f9de900b5c8f429dfefa0213f24fdfb2c67f3d0c5cab1937` |
