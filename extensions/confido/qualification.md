@@ -57,6 +57,56 @@ is included above and the same scenario passes. The initial TLS helper also
 omitted connection capability negotiation; it now requests revision 1 explicitly.
 The system-temp exhaustion attempt is recorded below and excluded from passes.
 
+## Sourcery follow-up qualification
+
+SDK code: `910384b383080c866fa9964efa2e119744f60987` (2026-12-02).
+The original record above identifies the first candidate; the following artifacts
+and freshly generated private fixtures identify the reviewed fixes.
+
+`admit` now accepts a 64 MiB outer JSON envelope, while configuration, ordinary
+operation input, decoded request and EAR retain their 16 MiB bounds. Public Rust
+and installed Python pass an authenticated affirmative request padded with JSON
+whitespace to exactly 16 MiB through appraisal and base64 admission. Rust also
+rejects a larger request and a larger token. This is a limit regression, not a
+claim about typical evidence size.
+
+Native initialization caches successes and serializes loading; a transient error
+can be retried on a later caller operation. The provider's own mapping is retained
+once, even if initial native loading fails. A unit test covers failure/recovery
+and reuse. Runtime executable-temp/TMPDIR requirements and binding Go authoring
+prerequisites are now explicit. Fixed authoring subprocess calls were audited:
+current interpreter, clean pinned owner scripts, literal argv, `shell=False`,
+constant `-c` code and a separate output-path argument; scoped audit annotations
+do not apply to runtime or untrusted peer input.
+
+Historical verifier revision 1 remains intentionally rejected, as the accepted
+migration requires. The cancellation architecture decision explains why SDK ABI 1
+cannot invoke out-of-band cancellation during its serialized synchronous call;
+native relative deadlines and host close/drain remain the supported mechanism.
+These two Sourcery comments were answered and resolved with the contract rationale.
+
+Newly rerun: `make check` (881 passed), `make confido-extension` (7 unit,
+4 appraisal, 4 observer, CLI entry point and all 22 TLS tests), `make confido-python`
+(3 Python tests including the size boundary, plus installed binding entry point),
+all-target extension Clippy, packaging tests, and the final focused oversized
+request/token regression. All passed. The first CI candidate also passed all CI
+jobs apart from the review findings addressed here; current-head CI/review remains
+in the PR checks and threads rather than being inferred from that historical run.
+
+| Artifact | Identity |
+| --- | --- |
+| SDK provider SHA-512 | `b5f351c093d9e7c2094687faf5c61ea5d2359f3b4a0f0d292235c51804756b77df20ca40bde96516f9de900b5c8f429dfefa0213f24fdfb2c67f3d0c5cab1937` |
+| Confido library SHA-256 | `1941bb1b2a3732ddd85fa2b0074d980ecffb4623b78af433b7eeae484c22c212` |
+| Notices SHA-256 | `23f09bfb7ca406f1e2a4d7ea30b7bb69af96fae01af9a89c4b395c25e19fbd71` |
+
+| Fixture | Configuration SHA-256 | Original request SHA-256 |
+| --- | --- | --- |
+| enrolled | `177e73f694bd3b9ef289394b19cbeda2c4fd8e55b3ba6b0fce1b2eb5f9fd5bf2` | `a799858c8dddb707a47e7b7058d840393c450c72cdb5f00292fe49ace6c5454a` |
+| measured | `8ad692b71a5e9ef1f5a2c37cad58f3de989db6c708ae645604c2a3c5add4124d` | `125f151c5dc259a882718ae60f75b063f6a579c7a34b86a46fee6a7a0791d334` |
+| strict | `544bf6ac48b34ba70066e6e99b00bcdf9c7b176f25688de062879c612800f6e3` | `b51ceb13747155d9176974a6c450fd5230cfc926b60de9245135be25dce1e371` |
+| measured-negative | `d69eff775a76691e3ec0349fc0ee3fa8e529e0e1032ec903dbd43569bed6fe36` | `592ea5c28d743d793f1a067928bcea07b5cb947bf7d6031635cde9e0db3be925` |
+| strict-negative | `36e2781549e9050571e7cfda120a776740e943ca944af2a0218b354e54bacf5f` | `bbdf9eceec4dff2e2a44865936031143231313f3aaa9d9267c35415932232901` |
+
 ## Verification boundary
 
 `make confido-extension` builds one pinned native module, packages it through the
