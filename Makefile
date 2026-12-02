@@ -103,21 +103,22 @@ workflow-bindings: ## Compare installed Rust and Python clients against the same
 	GA4GH_WORKFLOW_MANIFEST=$(abspath target/workflow-package/manifest.json) GA4GH_WORKFLOW_PARITY=$(abspath target/workflow-parity.json) $(PYTHON) -m pytest -q extensions/workflow/bindings/python/tests
 
 CONFIDO_TARGET := $(abspath target)
-CONFIDO_ENV = GA4GH_CLI=$(CONFIDO_TARGET)/debug/ga4gh-cli GA4GH_CONFIDO_MANIFEST=$(CONFIDO_TARGET)/confido-package/manifest.json GA4GH_CONFIDO_PARITY=$(CONFIDO_TARGET)/confido-parity.json
+CONFIDO_ENV = GA4GH_CLI=$(CONFIDO_TARGET)/debug/ga4gh-cli GA4GH_CONFIDO_MANIFEST=$(CONFIDO_TARGET)/confido-package/manifest.json GA4GH_CONFIDO_PARITY=$(CONFIDO_TARGET)/confido-parity.json GA4GH_CONFIDO_FIXTURES=$(CONFIDO_TARGET)/confido-fixtures
 
 .PHONY: confido-extension confido-python
 confido-extension: extension-package-tests ## Package and test the Confido appraisal method through the existing loader
 	@confido_sdk_tree=$$($(CARGO) tree --locked -p ga4gh-lib -e normal,build --prefix none); if grep -Eq '^confido v' <<< "$$confido_sdk_tree"; then echo 'Base SDK links the Verifier' >&2; exit 1; fi
-	python3 -B -m unittest discover -s extensions/confido -p 'test_package.py'
+	$(PYTHON) -B -m unittest discover -s extensions/confido -p 'test_package.py'
 	$(CARGO) fmt --manifest-path extensions/confido/Cargo.toml --all --check
 	$(CARGO) clippy --locked -p ga4gh-confido-extension --features native-extension-tests --all-targets -- -D warnings
-	CARGO_PROFILE_DEV_DEBUG=0 CARGO_TARGET_DIR=$(CONFIDO_TARGET) python3 extensions/confido/package.py --debug $(CONFIDO_TARGET)/confido-package
+	CARGO_PROFILE_DEV_DEBUG=0 CARGO_TARGET_DIR=$(CONFIDO_TARGET) $(PYTHON) extensions/confido/package.py --debug $(CONFIDO_TARGET)/confido-package
 	$(CARGO) build --locked -p ga4gh-cli
+	CARGO_TARGET_DIR=$(CONFIDO_TARGET) $(PYTHON) extensions/confido/fixtures.py $(CONFIDO_TARGET)/confido-fixtures
 	$(CONFIDO_ENV) CARGO_TARGET_DIR=$(CONFIDO_TARGET) $(CARGO) test --locked -p ga4gh-confido-extension --features native-extension-tests
 
 confido-python: ## Replay the Rust cases through the existing Python SDK (run confido-extension first)
 	$(CONFIDO_ENV) $(PYTHON) extensions/confido/tests/test_appraise.py
-	$(CONFIDO_ENV) GA4GH_SESSION_BINDING_PYTHON="$(COVERAGE_PYTHON)" CARGO_TARGET_DIR=$(CONFIDO_TARGET) \
+	$(CONFIDO_ENV) GA4GH_SESSION_BINDING_PYTHON="$(PYTHON)" CARGO_TARGET_DIR=$(CONFIDO_TARGET) \
 		$(CARGO) test --locked -p ga4gh-confido-extension --features native-extension-tests \
 		--test entry_points installed_python_required_binding_contract -- --ignored
 

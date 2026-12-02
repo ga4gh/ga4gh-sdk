@@ -131,8 +131,11 @@ independent, and the root lock supplies their tested versions. Another independe
 workspace needs an explicit exclusion, a reason/update path here and a check that
 proves the boundary; it is not the default for a new extension.
 
-Confido is a root workspace member with its Verifier Git revision declared in
-root `workspace.dependencies` and resolved in the common Cargo lock. Selecting
+Confido is a root workspace member with its thin Rust client Git revision declared
+in root `workspace.dependencies` and resolved in the common Cargo lock. Its
+packager builds the C ABI library from that same clean revision and embeds the
+module plus native dependency notices in the hashed SDK artifact. The pinned
+Confido `go.mod` owns the Go authoring toolchain; SDK runtime users need no Go. Selecting
 the SDK or CLI alone does not compile/link the Verifier; workspace resolution
 can still fetch its pinned source. `make confido-extension` packages the adapter
 before its opt-in `native-extension-tests`; ordinary workspace tests need no

@@ -5,11 +5,8 @@ use ga4gh_sdk::{
 use serde_json::{json, Value};
 use std::env;
 
-fn local_appraisal() -> Value {
-    serde_json::from_slice::<Value>(include_bytes!("../examples/observer-configuration.json"))
-        .unwrap()["appraisal"]
-        .clone()
-}
+#[path = "support/native.rs"]
+mod native;
 fn sample_evidence() -> String {
     r#"{ "sdk_marker" : [1, 2] }"#.into()
 }
@@ -55,43 +52,59 @@ async fn reader(
 
 #[tokio::test]
 async fn concurrent_observations_keep_opaque_inputs_and_local_contexts_associated() {
-    use base64::{engine::general_purpose::STANDARD, Engine};
     let mut server = mockito::Server::new_async().await;
     let mut cases = Vec::new();
-    for id in [1, 2] {
-        let evidence = format!(r#"{{ "sdk_marker" : {id} }}"#);
+    for name in ["measured", "strict-negative"] {
+        let evidence = String::from_utf8(native::fixture(name, "wire.json")).unwrap();
         let raw = body(Some(&evidence));
-        let raw = format!("{},\"policy\":\"PEER_POLICY\",\"context\":{{\"expected_nonce_base64\":\"PEER_NONCE\",\"evaluation_unix_seconds\":0}}}}", raw.strip_suffix('}').unwrap());
+        let raw = format!(
+            "{},\"policy\":\"PEER_POLICY\",\"context\":{{\"nonce\":\"PEER_NONCE\"}}}}",
+            raw.strip_suffix('}').unwrap()
+        );
         let response = server
-            .mock("GET", format!("/{id}/service-info").as_str())
+            .mock("GET", format!("/{name}/service-info").as_str())
             .with_body(&raw)
             .create_async()
             .await;
-        let mut local = local_appraisal();
-        local["context"]["expected_nonce_base64"] = json!(STANDARD.encode([id; 32]));
-        local["context"]["evaluation_unix_seconds"] = json!(1_750_000_000 + u64::from(id));
-        let verifier = confido_core::PreparedVerifier::from_json(
-            &serde_json::to_vec(&local["verifier"]).unwrap(),
+        let config = native::configuration(name);
+        let (directory, manager, client) = reader(
+            &format!("{}/{name}", server.url()),
+            Some(config["appraisal"].clone()),
         )
-        .unwrap();
-        let context =
-            confido_core::decode_context_json(&serde_json::to_vec(&local["context"]).unwrap())
-                .unwrap();
-        let expected =
-            serde_json::to_value(verifier.verify(evidence.as_bytes(), &context).unwrap()).unwrap();
-        let (directory, manager, client) =
-            reader(&format!("{}/{id}", server.url()), Some(local)).await;
-        cases.push((directory, manager, client, expected, evidence, response));
+        .await;
+        cases.push((directory, manager, client, config, evidence, response, name));
     }
-    assert_ne!(cases[0].3, cases[1].3); // distinguishable inputs/context, no verdict assumption
     let (first, second) = tokio::join!(cases[0].2.get_raw(), cases[1].2.get_raw());
     first.unwrap();
     second.unwrap();
-    for (_directory, _manager, client, expected, evidence, response) in cases {
+    for (_directory, _manager, client, config, evidence, response, name) in cases {
         let record = client.extension_records().pop().unwrap();
         assert!(record.error.is_none());
         let actual: Value = serde_json::from_str(record.result.as_ref().unwrap().get()).unwrap();
-        assert_eq!(actual, expected); // transport/delegation, not an expected verdict
+        assert_eq!(
+            native::tier(&actual["ear"]),
+            if name.ends_with("negative") {
+                "contraindicated"
+            } else {
+                "affirming"
+            }
+        );
+        let app = &config["appraisal"];
+        let request = confido_core::snapshot_request_from_wire(
+            serde_json::from_value(app["selection"]["context"].clone()).unwrap(),
+            evidence.as_bytes(),
+            &serde_json::from_value::<Vec<u8>>(app["certificate_table"].clone()).unwrap(),
+            &serde_json::from_value::<[u8; 32]>(app["attempt"]["nonce"].clone()).unwrap(),
+            app["selection"]["material_sha256"].as_str().unwrap(),
+            app["selection"]["model_sha256"].as_str().unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            actual["source_sha256"],
+            confido_core::sha256(evidence.as_bytes())
+        );
+        assert_eq!(actual["request_sha256"], confido_core::sha256(&request));
+        assert_ne!(actual["source_sha256"], actual["request_sha256"]);
         assert_eq!(record.artifacts[0].name, "evidence");
         assert_eq!(record.artifacts[0].media_type, "application/json");
         assert_eq!(record.artifacts[0].content(), evidence);
@@ -129,6 +142,31 @@ async fn collection_mode_and_invalid_json_use_adapter_states() {
     assert!(failed.artifacts.is_empty());
     assert!(!format!("{failed:?}").contains("PRIVATE_INVALID_JSON"));
     malformed.assert_async().await;
+}
+
+#[tokio::test]
+async fn appraisal_failure_retains_exact_source_and_safe_classification() {
+    let mut server = mockito::Server::new_async().await;
+    let evidence = r#"{ "PRIVATE_UNSUPPORTED_WIRE" : true }"#;
+    let response = server
+        .mock("GET", "/service-info")
+        .with_body(body(Some(evidence)))
+        .create_async()
+        .await;
+    let (_directory, _manager, client) = reader(
+        &server.url(),
+        Some(native::configuration("measured")["appraisal"].clone()),
+    )
+    .await;
+    client.get_raw().await.unwrap();
+    let record = client.extension_records().pop().unwrap();
+    assert!(record.error.is_none());
+    let result: Value = serde_json::from_str(record.result.as_ref().unwrap().get()).unwrap();
+    assert_eq!(result["status"], "appraisal_error");
+    assert_eq!(result["error"]["stage"], "request_mapping");
+    assert!(!result.to_string().contains("PRIVATE_UNSUPPORTED_WIRE"));
+    assert_eq!(record.artifacts[0].content(), evidence);
+    response.assert_async().await;
 }
 
 #[tokio::test]
