@@ -1,24 +1,12 @@
-//! GA4GH JSON/ABI and HTTP settings around the portable Confido component.
-use confido_core::session_binding::{self as core, BindingError, TlsContext};
+//! GA4GH transport settings/DTOs around Confido native binding C ABI 1.
+use crate::native;
+pub use crate::session_errors::SessionError;
 use ga4gh_extension_protocol::connection::{
     self, Bootstrap, Complete, Decision, Exporter, Plan, Prepare,
 };
 use ring::rand::SecureRandom;
 use serde::Deserialize;
 
-/// Adapter-owned statuses; these semantics never enter the generic SDK.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(i32)]
-pub enum SessionError {
-    MissingEvidence = 11,
-    MalformedEvidence = 12,
-    BindingMismatch = 13,
-    InvalidSignature = 14,
-    Rejected = 15,
-    Unsupported = 16,
-    Configuration = 17,
-    Technical = 18,
-}
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Settings {
@@ -26,14 +14,9 @@ pub struct Settings {
     pub verification_key: [u8; 32],
     pub root_certificate_pem: Option<String>,
 }
-pub fn configured<'de, D: serde::Deserializer<'de>>(
-    decoder: D,
-) -> Result<Option<Settings>, D::Error> {
-    Settings::deserialize(decoder).map(Some)
-}
 pub struct SessionBinding {
     settings: Settings,
-    verifier: core::SessionBinding,
+    verifier: native::Binding,
 }
 impl SessionBinding {
     pub fn new(settings: Settings) -> Result<Self, SessionError> {
@@ -45,7 +28,7 @@ impl SessionBinding {
         {
             return Err(SessionError::Configuration);
         }
-        let verifier = core::SessionBinding::new(settings.verification_key);
+        let verifier = native::Binding::new(settings.verification_key).map_err(status)?;
         Ok(Self { settings, verifier })
     }
     pub fn prepare(&self, input: Prepare) -> Result<Plan, SessionError> {
@@ -78,15 +61,11 @@ impl SessionBinding {
         }
         // The SDK's revision-1 transport enforces a TLS 1.3 handshake before
         // calling this provider; the DTO does not carry the negotiated version.
-        let _verified = self
-            .verifier
+        self.verifier
             .complete(
                 &input.state,
-                TlsContext {
-                    negotiated_version: core::TLS_1_3,
-                    exporter: &input.exporter,
-                    peer_certificate_der: &input.peer_certificate_der,
-                },
+                &input.exporter,
+                &input.peer_certificate_der,
                 &input.body,
             )
             .map_err(status)?;
@@ -109,55 +88,16 @@ impl SessionBinding {
     }
 }
 
-fn status(error: BindingError) -> SessionError {
-    match error {
-        BindingError::MissingEvidence => SessionError::MissingEvidence,
-        BindingError::MalformedEvidence => SessionError::MalformedEvidence,
-        BindingError::BindingMismatch => SessionError::BindingMismatch,
-        BindingError::InvalidSignature => SessionError::InvalidSignature,
-        BindingError::Rejected => SessionError::Rejected,
-        BindingError::UnsupportedProfile | BindingError::UnsupportedTlsVersion => {
-            SessionError::Unsupported
-        }
+// Native binding ABI 1 and SDK connection statuses are distinct namespaces.
+fn status(code: u32) -> SessionError {
+    match code {
+        1 | 2 => SessionError::Configuration,
+        3 | 4 => SessionError::Unsupported,
+        6 => SessionError::MissingEvidence,
+        7 => SessionError::MalformedEvidence,
+        8 => SessionError::InvalidSignature,
+        9 => SessionError::BindingMismatch,
+        10 => SessionError::Rejected,
         _ => SessionError::Technical,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn adapter_uses_upstream_fixture_without_a_profile_setting() {
-        let key = [0; 32];
-        let settings: Settings = serde_json::from_value(serde_json::json!({
-            "bootstrap_path":"attest", "verification_key":key,
-        }))
-        .unwrap();
-        let adapter = SessionBinding::new(settings).unwrap();
-        let live_plan = adapter
-            .prepare(Prepare {
-                origin: "https://service.example:443".into(),
-            })
-            .unwrap();
-        assert_eq!(
-            live_plan.exporter.label,
-            "EXPORTER-confido-binding-fixture-v1"
-        );
-        let binding = core::SessionBinding::new(key);
-        let pending = binding
-            .prepare("https://service.example:443", [1; 32])
-            .unwrap();
-        assert_eq!(
-            pending.exporter.label,
-            "EXPORTER-confido-binding-fixture-v1"
-        );
-        assert_eq!(pending.exporter.length, 32);
-        assert_eq!(pending.exporter.context, br#"["confido-binding-fixture-v1","server","https://service.example:443",[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]]"#);
-        assert_eq!(pending.request_body, br#"{"challenge":[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],"profile":"confido-binding-fixture-v1"}"#);
-        assert_eq!(
-            pending.state,
-            br#"{"challenge":[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]}"#
-        );
     }
 }

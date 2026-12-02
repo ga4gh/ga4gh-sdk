@@ -427,13 +427,18 @@ This suite uses native WES discovery; it makes no external-node/federation claim
 
 ## Confido appraisal extension
 
-Run `make confido-extension`, then `make confido-python PYTHON=python` with the
-matching base SDK wheel installed. These exercise the same native provider from
-Rust and Python with a minimal empty-evidence/material invocation smoke test and
-representative invocation/configuration failures. Signed positive/negative
-signed Evidence fixtures and appraisal tests stay in Confido. Adapter tests cover delegation, metadata,
-local-input routing, exact embedded evidence and observer states. Confido owns
-the exhaustive cryptographic, policy and decoder matrix.
+Run `make confido-extension PYTHON=python`, then `make confido-python PYTHON=python`
+with the matching base SDK wheel installed. Authoring requires Linux x86_64/glibc,
+Python 3.11+, Rust/C tools and the pinned Confido Go version. The package embeds
+the native module; runtime SDK users need no Go toolchain.
+
+These exercise the same packaged provider through public Rust, CLI and installed
+Python. Private fixtures are generated from pinned Confido test helpers for
+snapshot `/1`, measured `/2`, strict `/3`, and signed negative `/2` and `/3`.
+Checks compare canonical signed associations and categories, verify independent
+local key/selection/nonce/time expectations, retain exact extracted artifacts,
+and preserve the existing TLS binding gate. Confido owns the exhaustive evidence,
+cryptographic, fixed-policy and decoder matrix.
 
 Generic cache, observer/artifact counts, cancellation, budget, raw JSON number and temporary-file regressions run
 in the default workspace suite (`lib/tests/serviceinfo_observers.rs`) using the

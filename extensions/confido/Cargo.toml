@@ -1,6 +1,6 @@
 [package]
 name = "ga4gh-confido-extension"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 license-file = "../../LICENSE"
 description = "Confido appraisal method for the GA4GH extension loader"
@@ -10,15 +10,21 @@ crate-type = ["cdylib"]
 
 [dependencies]
 ring.workspace = true
+base64.workspace = true
+libloading.workspace = true
+tempfile.workspace = true
 confido-core.workspace = true
 ga4gh-extension-runtime.workspace = true
 ga4gh-extension-protocol.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true, features = ["raw_value"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+libc.workspace = true
+
 [build-dependencies]
 ga4gh-extension-protocol.workspace = true
-confido-core.workspace = true
+sha2.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]

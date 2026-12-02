@@ -22,9 +22,26 @@ field on tasks, and a separate service that offers `GET /quota`.
 | [`examples/confido-service-info.rs`](../examples/downstream-sdk/examples/confido-service-info.rs) | Attaches a raw Service Info observer and reads per-endpoint extension records without an evidence model in the SDK |
 | [`examples/session-bound-request.rs`](../examples/downstream-sdk/examples/session-bound-request.rs) | Sends a request through required TLS connection admission using caller-selected configuration |
 
+## Confido appraisal
+
+The existing provider now negotiates verifier capability revision 2 and consumes
+Confido request-v4 bytes. Pass a schema-2 local configuration before the request:
+
+```sh
+cargo run --manifest-path examples/downstream-sdk/Cargo.toml --example confido-appraise -- \
+  /path/to/registry.json /path/to/configuration.json /path/to/request.json
+```
+
+The example prints the authenticated native EAR tier. The application still
+chooses admission policy. See the [provider migration guide](../extensions/confido/README.md)
+for local selection/key/nonce expectations and the independently preserved TLS
+binding contract.
+
 ## Required connection binding
 
-From the repository root, start the local fixture peer in one terminal. Choose
+Install the [Confido authoring prerequisites](../extensions/confido/README.md#build-and-install),
+including the Go toolchain selected by the pinned Confido `go.mod`. From the
+repository root, start the local fixture peer in one terminal. Choose
 a new output path: the peer refuses to overwrite an existing file.
 
 ```sh

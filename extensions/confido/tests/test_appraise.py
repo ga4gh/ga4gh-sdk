@@ -71,44 +71,104 @@ class ConfidoIntegration(unittest.TestCase):
             thread.join()
             server.server_close()
 
+    def test_real_service_info_appraisal_retains_exact_source(self):
+        import hashlib
+        fixtures = Path(os.environ["GA4GH_CONFIDO_FIXTURES"])
+        for name in ["measured", "strict-negative"]:
+            source = (fixtures / name / "wire.json").read_text()
+            configuration = (fixtures / name / "configuration.json").read_bytes()
+            body = ('{"id":"peer","name":"service","version":"1",'
+                    '"type":{"group":"g","artifact":"tes","version":"1"},'
+                    '"organization":{"name":"o","url":"https://o.example"},'
+                    '"evidence":' + source + ',"policy":"PEER_POLICY"}').encode()
+
+            class Handler(BaseHTTPRequestHandler):
+                def do_GET(self):
+                    self.send_response(200)
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+
+                def log_message(self, *args):
+                    pass
+
+            server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+            thread = threading.Thread(target=server.serve_forever)
+            thread.start()
+            try:
+                with tempfile.TemporaryDirectory() as directory:
+                    root = Path(directory)
+                    manager = ExtensionManager(str(root / "registry.json"), str(root / "installed"))
+                    manager.install(os.environ["GA4GH_CONFIDO_MANIFEST"])
+                    manager.enable("confido")
+                    resolved = manager.resolve("confido", capabilities={"ga4gh.service-info.observer":[1]})
+                    observer = manager.create_instance(resolved, configuration)
+                    reader = ServiceInfo(Configuration(f"http://127.0.0.1:{server.server_port}")).with_observers([observer])
+                    reader.get_service_info()
+                    record, = reader.extension_records()
+                    self.assertIsNone(record["error"])
+                    result = json.loads(record["result"])
+                    self.assertEqual(result["source_sha256"], hashlib.sha256(source.encode()).hexdigest())
+                    claims = result["ear"]["claims"]["submods"]["SEVSNP"]
+                    self.assertEqual(claims["ear.status"], "contraindicated" if name.endswith("negative") else "affirming")
+                    self.assertEqual(record["artifacts"][0]["content"], source)
+                    reader = observer = None
+            finally:
+                server.shutdown()
+                thread.join()
+                server.server_close()
+
     def test_native_appraisal_and_rust_parity(self):
+        import hashlib
+        import zipfile
+        import io
         cases = json.loads(Path(os.environ["GA4GH_CONFIDO_PARITY"]).read_bytes())
+        fixtures = Path(os.environ["GA4GH_CONFIDO_FIXTURES"])
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            instance = None
-            try:
-                manager = ExtensionManager(str(root / "registry.json"), str(root / "installed"))
-                manager.install(os.environ["GA4GH_CONFIDO_MANIFEST"])
-                manager.enable("confido")
-                resolved = manager.resolve("confido", capabilities={CAPABILITY: [1]})
-                instance = manager.create_instance(resolved, b"{}")
-                def check(case):
-                    if "configuration" in case:
-                        with self.assertRaises(ExtensionError) as error:
-                            manager.create_instance(resolved, base64.b64decode(case["configuration"]))
-                        self.assertEqual(error.exception.kind, "InitializationFailed")
-                        self.assertEqual(error.exception.status, case["error_status"])
-                        self.assertNotIn("PRIVATE_BAD_CONFIGURATION", str(error.exception) + repr(error.exception))
-                        return
-                    if "error_status" in case:
-                        with self.assertRaises(ExtensionError) as error:
-                            instance.invoke(CAPABILITY, "appraise", base64.b64decode(case["input"]))
-                        self.assertEqual(error.exception.status, case["error_status"])
-                        self.assertNotIn("PRIVATE_BAD_INPUT", str(error.exception) + repr(error.exception))
-                        return
-                    result = json.loads(instance.invoke(CAPABILITY, "appraise",
-                        base64.b64decode(case["input"]), max_output_bytes=1 << 20))
-                    self.assertEqual(result, case["result"])
-
-                for case in cases:
-                    check(case)
+            manager = ExtensionManager(str(root / "registry.json"), str(root / "installed"))
+            manager.install(os.environ["GA4GH_CONFIDO_MANIFEST"])
+            manager.enable("confido")
+            resolved = manager.resolve("confido", capabilities={CAPABILITY: [2]})
+            for case in cases:
+                fixture = fixtures / case["name"]
+                configuration = json.loads((fixture / "configuration.json").read_bytes())
+                request = (fixture / "request.json").read_bytes()
+                instance = manager.create_instance(resolved, json.dumps(configuration).encode())
+                result = json.loads(instance.invoke(CAPABILITY, "appraise", request, max_output_bytes=1 << 20))
+                claims = result["claims"]["submods"]["SEVSNP"]
+                self.assertEqual(claims["ear.status"], case["status"])
+                association = claims["ear.veraison.annotated-evidence"]["confido-native-v4"]
+                self.assertEqual(association, case["association"])
+                self.assertEqual(association["request_sha256"], hashlib.sha256(request).hexdigest())
+                admission = {"request_base64": base64.b64encode(request).decode(), "token":result["token"]}
+                self.assertEqual(json.loads(instance.invoke(CAPABILITY, "admit", json.dumps(admission).encode())), result)
+                if case["name"] == "measured":
+                    # Admission's envelope must fit base64 expansion without
+                    # relaxing the native request's original 16 MiB bound.
+                    large_request = request.ljust(16 << 20, b" ")
+                    large_result = json.loads(instance.invoke(CAPABILITY, "appraise", large_request))
+                    envelope = json.dumps({"request_base64":base64.b64encode(large_request).decode(),
+                                           "token":large_result["token"]}).encode()
+                    self.assertGreater(len(envelope), 16 << 20)
+                    self.assertEqual(json.loads(instance.invoke(CAPABILITY, "admit", envelope)), large_result)
+                # Caller keys/expectations are independently configured. No private
+                # native signing configuration is needed for result admission.
+                del configuration["appraisal"]["native"]
+                configuration["appraisal"]["selection"]["verifier_key"] = [0] * 32
+                admission_only = manager.create_instance(resolved, json.dumps(configuration).encode())
                 with self.assertRaises(ExtensionError) as error:
-                    instance.invoke(CAPABILITY, "verify_bound", base64.b64decode(cases[0]["input"]))
-                self.assertEqual(error.exception.status, 2)
-            finally:
-                # Release the installed DLL before its directory is removed.
-                instance = None
-
+                    admission_only.invoke(CAPABILITY, "admit", json.dumps(admission).encode())
+                self.assertEqual(error.exception.status, 5)
+                instance = admission_only = None
+            instance = manager.create_instance(resolved, b"{}")
+            notices = json.loads(instance.invoke(CAPABILITY, "notices", b"", max_output_bytes=16 << 20))
+            with zipfile.ZipFile(io.BytesIO(base64.b64decode(notices["archive_base64"]))) as archive:
+                self.assertGreater(len(archive.namelist()), 5)
+            with self.assertRaises(ExtensionError) as error:
+                instance.invoke(CAPABILITY, "verify_bound", b"{}")
+            self.assertEqual(error.exception.status, 2)
+            instance = None
 
 
 if __name__ == "__main__":

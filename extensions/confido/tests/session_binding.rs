@@ -3,7 +3,6 @@
 mod native_gate;
 #[path = "support/session_binding.rs"]
 mod support;
-use ga4gh_extension_protocol::connection::Prepare;
 use ga4gh_sdk::utils::extension::ExtensionError;
 use ga4gh_sdk::{
     clients::serviceinfo::ServiceInfo,
@@ -517,16 +516,7 @@ async fn denied_or_late_native_completion_prevents_protected_dispatch() {
     for outcome in ["deny", "cancel", "timeout", "drop"] {
         let peer = Peer::start(Mode::Good).await;
         let mut config = peer.config.clone();
-        let settings = serde_json::from_value(
-            config.extra["extensions"][0]["configuration"]["session_binding"].clone(),
-        )
-        .unwrap();
-        let binding = support::session_binding::SessionBinding::new(settings).unwrap();
-        let plan = binding
-            .prepare(Prepare {
-                origin: config.base_path.origin().ascii_serialization(),
-            })
-            .unwrap();
+        let plan = support::prepare_plan(&config);
         let directory = tempfile::tempdir().unwrap();
         native_gate::install(&mut config, directory.path(), &plan).await;
         let transport = Transport::new(&config);
@@ -662,16 +652,7 @@ async fn expired_request_cannot_dispatch_when_native_permission_is_already_ready
     };
     let peer = Peer::start(Mode::Good).await;
     let mut config = peer.config.clone();
-    let settings = serde_json::from_value(
-        config.extra["extensions"][0]["configuration"]["session_binding"].clone(),
-    )
-    .unwrap();
-    let binding = support::session_binding::SessionBinding::new(settings).unwrap();
-    let plan = binding
-        .prepare(Prepare {
-            origin: config.base_path.origin().ascii_serialization(),
-        })
-        .unwrap();
+    let plan = support::prepare_plan(&config);
     let directory = tempfile::tempdir().unwrap();
     native_gate::install(&mut config, directory.path(), &plan).await;
     let transport = Transport::new(&config);

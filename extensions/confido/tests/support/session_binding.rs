@@ -3,7 +3,7 @@
 //! are generated in memory; no private keys or evidence are written to disk.
 #![allow(dead_code)]
 
-#[path = "../../src/session_binding.rs"]
+#[path = "../../src/session_errors.rs"]
 pub mod session_binding;
 use ga4gh_sdk::utils::{configuration::Configuration, extension_manager::ExtensionManager};
 use ring::signature::KeyPair;
@@ -395,4 +395,35 @@ async fn serve(
             return;
         }
     }
+}
+
+/// Obtain a native plan through the same public SDK loader as the transport.
+pub fn prepare_plan(config: &Configuration) -> ga4gh_extension_protocol::connection::Plan {
+    let manager = ExtensionManager::open(config.extension_registry.as_ref().unwrap()).unwrap();
+    let resolved = manager
+        .resolve(
+            "confido",
+            None,
+            None,
+            &[(
+                ga4gh_extension_protocol::connection::CAPABILITY.into(),
+                vec![1],
+            )]
+            .into(),
+        )
+        .unwrap();
+    let bytes = serde_json::to_vec(&config.extra["extensions"][0]["configuration"]).unwrap();
+    let instance = unsafe { manager.create_instance(&resolved, &bytes) }.unwrap();
+    let input = serde_json::to_vec(&ga4gh_extension_protocol::connection::Prepare {
+        origin: config.base_path.origin().ascii_serialization(),
+    })
+    .unwrap();
+    let output = instance
+        .invoke(
+            ga4gh_extension_protocol::connection::CAPABILITY,
+            ga4gh_extension_protocol::connection::PREPARE,
+            &input,
+        )
+        .unwrap();
+    serde_json::from_slice(&output).unwrap()
 }

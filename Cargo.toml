@@ -31,7 +31,7 @@ base64 = "0.23"
 cc = "1"
 # Adapter-only compilation dependency; root workspace resolution can still
 # fetch this pinned Git source, including for SDK/CLI-only source builds.
-confido-core = { package = "confido", git = "https://github.com/genxnetwork/confido", rev = "8132d90b5720a5bee140552d835586aa923a40c6" }
+confido-core = { package = "confido", git = "https://github.com/jandigitrust/confido", rev = "bdf5f87e5b275fbe9352fb8d2b66406f969af6cc" }
 clap = "4"
 dirs = "7"
 env_logger = "0.11.5"
@@ -48,6 +48,7 @@ hyper = "1"
 hyper-util = "0.1"
 httpdate = "1"
 jsonschema = { version = "0.63", default-features = false }
+libc = "0.2"
 libloading = "0.9.1"
 log = "0.4.22"
 mockall = "0.15.0"
@@ -80,3 +81,8 @@ tokio-rustls = { version = "0.26.6", default-features = false }
 tower = "0.5"
 url = "2.5.2"
 uuid = "1"
+
+# Native providers can embed tens of MiB. Keep integrity hashing practical in
+# debug builds so installed-artifact and TLS gate tests exercise the full bytes.
+[profile.dev.package.sha2]
+opt-level = 3

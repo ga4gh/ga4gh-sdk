@@ -1,17 +1,1 @@
-{
-  "appraisal": {
-    "verifier": {
-      "schema_version": 1,
-      "inputs": {
-        "amd_chain": "",
-        "vcek": "",
-        "reference": ""
-      },
-      "policy": "ewogICJzY2hlbWFfdmVyc2lvbiI6IDIsCiAgInByb2ZpbGUiOiAiYXp1cmUtc25wLXZ0cG0taW1hLzEiLAogICJwbGF0Zm9ybSI6IHsKICAgICJwcm9kdWN0IjogIk1pbGFuIiwKICAgICJhcmtfc2hhMjU2IjogIjAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAiLAogICAgIm1pbmltdW1fdGNiIjogWzAsIDAsIDAsIDBdLAogICAgImxhdW5jaF9tZWFzdXJlbWVudCI6ICIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAiCiAgfSwKICAicmVmZXJlbmNlIjogewogICAgInJlcG9zaXRvcnkiOiAiZXhhbXBsZS9yZWZlcmVuY2UtdmFsdWVzIiwKICAgICJjb21taXQiOiAiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMCIsCiAgICAicGF0aCI6ICJyZWZlcmVuY2UuanNvbiIsCiAgICAic2hhMjU2IjogIjAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAiCiAgfQp9Cg=="
-    },
-    "context": {
-      "expected_nonce_base64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
-      "evaluation_unix_seconds": 1750000000
-    }
-  }
-}
+{"schema_version":2}

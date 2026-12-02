@@ -4,21 +4,21 @@ Confido supplies `prepare` and `complete` under the generic
 `ga4gh.transport.connection` revision 1 capability. Its installation and enablement
 activate the SDK connection gate within the selected registry scope. The SDK
 knows the transport contract. The adapter owns configuration, challenge generation,
-ABI statuses and permission to send application traffic; the portable Confido
-crate owns binding encodings and cryptographic verification.
-The existing standalone `appraise` and Service Info observer keep their contracts.
+ABI statuses and permission to send application traffic; Confido binding C ABI 1 owns binding encodings and cryptographic verification.
+The same embedded module supplies appraisal C ABI 3; see the separate
+[appraisal migration](README.md#interfaces-and-migration). Binding configuration
+and the generic connection gate remain compatible.
 
 The current backend is Confido's signed fixture. It proves transport behavior
 without hardware and does not appraise actual TEE
 evidence. Production Attester/Verifier composition and profile support belong to
-[#377](https://github.com/ga4gh/ga4gh-sdk/issues/377); the portable Verifier's
-standalone supported profiles are unchanged.
+[#377](https://github.com/ga4gh/ga4gh-sdk/issues/377).
 
 ## Portable component boundary
 
 The root Cargo workspace pins the upstream
-[Confido component](https://github.com/genxnetwork/confido/blob/8132d90b5720a5bee140552d835586aa923a40c6/verifier/src/session_binding.rs).
-The adapter constructs `SessionBinding::new(verification_key)`, passes a fresh
+[Confido component](https://github.com/jandigitrust/confido/blob/bdf5f87e5b275fbe9352fb8d2b66406f969af6cc/binding/binding.go).
+The adapter creates a public-key-only native binding handle, passes a fresh
 locally generated challenge to `prepare`, and maps the returned exporter/body/state
 into the SDK's generic plan. Confido defines the protocol identifier and exporter
 label; service configuration does not supply a profile, session ID or workload ID.
@@ -35,6 +35,12 @@ completion call and enforces the original deadline before protected dispatch.
 Confido performs no transport I/O or implicit replay-cache management.
 
 ## Install and configure
+
+Authoring requires Linux x86_64/glibc, C tooling, Python 3.11+, the repository
+Rust toolchain, and the Go toolchain selected by the pinned Confido `go.mod`.
+See [build prerequisites](README.md#build-and-install). Runtime callers need no
+Go tools. Native extraction requires executable temporary storage; use the
+[documented `TMPDIR` setting](README.md#build-and-install) on `noexec` systems.
 
 Build the package and install it in the registry beside the service configuration:
 
@@ -75,7 +81,7 @@ its hook without any SDK attestation flag. Rebuild clients after activation.
 ## Fixture protocol
 
 The request, exporter parameters and signed response format are defined by the
-[pinned Confido contract](https://github.com/genxnetwork/confido/blob/8132d90b5720a5bee140552d835586aa923a40c6/docs/session-binding.md#tls-specification-and-fixture-transcript).
+[pinned Confido contract](https://github.com/jandigitrust/confido/blob/bdf5f87e5b275fbe9352fb8d2b66406f969af6cc/docs/protocols/session-binding.md).
 The `profile` value on the wire identifies that protocol, not a peer, TLS session
 or workload. It is supplied and checked by Confido. Applications do not configure
 an identity value to match against it.
@@ -129,7 +135,8 @@ Confido evidence, signing keys, measurements or the meaning of these statuses.
 
 ## Run the local checks
 
-From the repository root with the documented Rust/Python development tools:
+From the repository root with the Rust/Python, C and pinned Confido Go
+authoring tools described above:
 
 ```sh
 make confido-extension
@@ -145,7 +152,8 @@ concurrent callers, raw-builder bypass, custom clients and lost acknowledgements
 An exact wire vector checks the pinned component's default protocol, and a live
 regression rejects obsolete profile settings before any connection I/O. The live
 peer has an independent test-only transcript helper;
-production verification and evidence parsing come from the pinned upstream crate.
+binding verification comes from the embedded Confido native module. Binding-only
+creation requires no CoRIM, Rego model or private EAR signing key.
 [The downstream example](../../docs/downstream.md#required-connection-binding)
 includes a runnable local peer and client. All keys are generated in memory;
 only public keys/certificates and a fixed fixture token enter its configuration.

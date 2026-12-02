@@ -1,75 +1,247 @@
-//! Appraise Evidence through the Verifier; Relying Party decisions stay with callers.
+//! GA4GH provider over Confido C ABI 3; applications own final admission.
+mod native;
 mod session_binding;
-use ga4gh_extension_protocol::connection;
-use ga4gh_extension_protocol::service_info::{self as observer, Artifact, Reply};
+mod session_errors;
+use base64::{engine::general_purpose::STANDARD, Engine as _};
+use confido_core::{AdmissionError, AdmittedEar, Expectation, SnapshotContext};
+use ga4gh_extension_protocol::{
+    connection,
+    service_info::{self as observer, Artifact, Reply},
+};
 use ga4gh_extension_runtime::{Failure, Provider};
 use serde::{Deserialize, Serialize};
-use serde_json::value::RawValue;
-// Remote-attestation procedure namespace; the appraise input is Evidence.
-const CAPABILITY: &[u8] = b"ga4gh.attestation.verifier";
-const INVALID_INPUT: i32 = 1;
-const UNSUPPORTED_OPERATION: i32 = 2;
-const VERIFIER_FAILURE: i32 = 3;
-const UNSUPPORTED_PROFILE: i32 = 4;
+use serde_json::{json, value::RawValue};
 
-// Only this outer configuration belongs to the GA4GH adapter. The caller
-// supplies/approves policy, material and expected context locally, never from Service Info.
+const CAPABILITY: &[u8] = b"ga4gh.attestation.verifier";
+const MAX_BYTES: usize = confido_core::MAX_TOKEN;
+const MAX_ENVELOPE: usize = 64 * 1024 * 1024;
+
+/// Only safe, bounded classifications cross provider failures/observer records.
+#[derive(Debug, Serialize)]
+struct ProviderFailure {
+    error_status: i32,
+    stage: &'static str,
+    kind: &'static str,
+}
+impl From<ProviderFailure> for Failure {
+    fn from(error: ProviderFailure) -> Self {
+        Failure::new(error.error_status)
+            .with_payload(serde_json::to_vec(&error).expect("fixed error fields"))
+    }
+}
+fn failure(status: i32, stage: &'static str, kind: &'static str) -> ProviderFailure {
+    ProviderFailure {
+        error_status: status,
+        stage,
+        kind,
+    }
+}
+fn invocation(code: u32) -> Result<(), ProviderFailure> {
+    const KINDS: &[&str] = &[
+        "invalid_input",
+        "invalid_context",
+        "invalid_policy",
+        "invalid_configuration",
+        "invalid_material",
+        "unsupported_profile",
+        "unsupported_version",
+        "unsupported_provider",
+        "not_initialized",
+        "closed",
+        "capacity",
+        "deadline",
+        "cancelled",
+        "resource_limit",
+        "unauthorized",
+        "transport",
+        "internal",
+    ];
+    if code == 0 {
+        return Ok(());
+    }
+    let kind = KINDS
+        .get((code - 1) as usize)
+        .copied()
+        .unwrap_or("internal");
+    let status = match code {
+        1..=5 => 1,
+        6..=8 => 4,
+        _ => 3,
+    };
+    Err(failure(status, "invocation", kind))
+}
+fn admission(error: AdmissionError, stage: &'static str) -> ProviderFailure {
+    let kind = match error {
+        AdmissionError::Limit => "resource_limit",
+        AdmissionError::Signature => "signature",
+        AdmissionError::Unsupported => "unsupported",
+        AdmissionError::Unrelated => "unrelated",
+        AdmissionError::Time => "time",
+        AdmissionError::Malformed => "malformed",
+    };
+    failure(if stage == "ear_admission" { 5 } else { 1 }, stage, kind)
+}
+fn encode(value: impl Serialize) -> Result<Vec<u8>, ProviderFailure> {
+    let bytes = serde_json::to_vec(&value).map_err(|_| failure(3, "adapter", "internal"))?;
+    if bytes.len() > 64 * 1024 * 1024 {
+        return Err(failure(1, "adapter", "resource_limit"));
+    }
+    Ok(bytes)
+}
+fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+    d: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(d).map(Some)
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ConfigurationInput {
-    #[serde(default, deserialize_with = "session_binding::configured")]
-    session_binding: Option<session_binding::Settings>,
-    #[serde(default, deserialize_with = "configured_appraisal")]
+    #[serde(default = "configuration_version")]
+    schema_version: u32,
+    #[serde(default, deserialize_with = "present")]
     appraisal: Option<AppraisalInput>,
+    #[serde(default, deserialize_with = "present")]
+    session_binding: Option<session_binding::Settings>,
 }
-
-fn configured_appraisal<'de, D: serde::Deserializer<'de>>(
-    decoder: D,
-) -> Result<Option<AppraisalInput>, D::Error> {
-    AppraisalInput::deserialize(decoder).map(Some)
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Selection {
+    context: SnapshotContext,
+    material_sha256: String,
+    model_sha256: String,
+    verifier_key: [u8; 32],
 }
-
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Attempt {
+    nonce: [u8; 32],
+    not_before: i64,
+    not_after: i64,
+}
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AppraisalInput {
-    verifier: Box<serde_json::value::RawValue>,
-    context: Box<serde_json::value::RawValue>,
+    selection: Selection,
+    attempt: Attempt,
+    #[serde(default, deserialize_with = "present")]
+    native: Option<Box<RawValue>>,
+    #[serde(default)]
+    certificate_table: Vec<u8>,
+    #[serde(default = "default_budget")]
+    budget_ms: u32,
+}
+fn default_budget() -> u32 {
+    30000
 }
 struct Appraisal {
-    verifier: confido_core::PreparedVerifier,
-    context: confido_core::VerificationContext,
+    input: AppraisalInput,
+    engine: Option<native::Engine>,
 }
 struct Configuration {
-    session_binding: Option<session_binding::SessionBinding>,
     appraisal: Option<Appraisal>,
+    session_binding: Option<session_binding::SessionBinding>,
+}
+fn configuration_version() -> u32 {
+    2
 }
 
-// Domain categories are owned by Confido; the SDK owns these ABI statuses.
-fn status(error: confido_core::VerificationError) -> i32 {
-    use confido_core::VerificationErrorKind::*;
-    match error.kind() {
-        InvalidInput | InvalidPolicy | InvalidContext | ResourceLimit => INVALID_INPUT,
-        UnsupportedProfile | UnsupportedVersion => UNSUPPORTED_PROFILE,
-        // Includes Internal and future categories that this adapter cannot map.
-        _ => VERIFIER_FAILURE,
+impl Appraisal {
+    fn new(mut input: AppraisalInput) -> Result<Self, ProviderFailure> {
+        for digest in [
+            &input.selection.material_sha256,
+            &input.selection.model_sha256,
+        ] {
+            if digest.len() != 64
+                || !digest
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            {
+                return Err(failure(1, "configuration", "invalid_selection"));
+            }
+        }
+        if input.attempt.not_before > input.attempt.not_after
+            || input.budget_ms == 0
+            || input.budget_ms > 120000
+        {
+            return Err(failure(1, "configuration", "invalid_context"));
+        }
+        let engine = input
+            .native
+            .take()
+            .map(|configuration| {
+                let engine = native::Engine::new(configuration.get().as_bytes())?;
+                let selected: serde_json::Value = serde_json::from_slice(&engine.selection()?)
+                    .map_err(|_| failure(3, "invocation", "invalid_output"))?;
+                // Discovery supplies information, never authority. Pins originate in
+                // the application configuration, independently of the engine/peer.
+                if selected["context"] != json!(input.selection.context)
+                    || selected["material_sha256"] != input.selection.material_sha256
+                    || selected["model_sha256"] != input.selection.model_sha256
+                    || selected["request_version"] != 4
+                {
+                    return Err(failure(4, "configuration", "selection_mismatch"));
+                }
+                Ok(engine)
+            })
+            .transpose()?;
+        Ok(Self { input, engine })
+    }
+    fn expectation(&self, request: &[u8]) -> Result<Expectation, ProviderFailure> {
+        let s = &self.input.selection;
+        let a = &self.input.attempt;
+        Expectation::for_request(
+            s.context,
+            request,
+            &a.nonce,
+            &s.material_sha256,
+            &s.model_sha256,
+            a.not_before,
+            a.not_after,
+        )
+        .map_err(|e| admission(e, "request_mapping"))
+    }
+    fn admit(&self, request: &[u8], token: &[u8]) -> Result<AdmittedEar, ProviderFailure> {
+        let expected = self.expectation(request)?;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|_| failure(3, "adapter", "clock"))?
+            .as_secs();
+        let now = i64::try_from(now).map_err(|_| failure(3, "adapter", "clock"))?;
+        confido_core::admit_result(token, &self.input.selection.verifier_key, &expected, now)
+            .map_err(|e| admission(e, "ear_admission"))
+    }
+    fn appraise(&mut self, request: &[u8]) -> Result<AdmittedEar, ProviderFailure> {
+        self.expectation(request)?;
+        let token = self
+            .engine
+            .as_mut()
+            .ok_or_else(|| failure(4, "configuration", "native_not_configured"))?
+            .appraise(request, self.input.budget_ms)?;
+        self.admit(request, &token)
+    }
+    fn request_from_wire(&self, wire: &[u8]) -> Result<Vec<u8>, ProviderFailure> {
+        let s = &self.input.selection;
+        confido_core::snapshot_request_from_wire(
+            s.context,
+            wire,
+            &self.input.certificate_table,
+            &self.input.attempt.nonce,
+            &s.material_sha256,
+            &s.model_sha256,
+        )
+        .map_err(|e| admission(e, "request_mapping"))
     }
 }
 
-// Serde skips unrelated fields and rejects duplicate evidence keys. The
-// custom field decoder retains explicit null as raw evidence rather than None.
+// Preserve the exact property value; duplicate evidence keys are ambiguous.
 #[derive(Deserialize)]
 struct ServiceInfoEvidence<'a> {
-    #[serde(default, borrow, deserialize_with = "present_evidence")]
+    #[serde(default, borrow, deserialize_with = "present")]
     evidence: Option<&'a RawValue>,
 }
-fn present_evidence<'de, D: serde::Deserializer<'de>>(
-    decoder: D,
-) -> Result<Option<&'de RawValue>, D::Error> {
-    <&RawValue>::deserialize(decoder).map(Some)
-}
-
-fn reply(result: impl Serialize, evidence: Option<&str>) -> Result<Vec<u8>, i32> {
-    Reply {
+fn reply(result: impl Serialize, evidence: Option<&str>) -> Result<Vec<u8>, ProviderFailure> {
+    encode(Reply {
         result,
         artifacts: evidence
             .into_iter()
@@ -79,73 +251,130 @@ fn reply(result: impl Serialize, evidence: Option<&str>) -> Result<Vec<u8>, i32>
                 content: content.into(),
             })
             .collect(),
-    }
-    .encode()
-    .map_err(|_| VERIFIER_FAILURE)
+    })
 }
-
-fn on_response(configuration: &Configuration, response: &[u8]) -> Result<Vec<u8>, i32> {
-    let ServiceInfoEvidence { evidence } =
-        serde_json::from_slice(response).map_err(|_| INVALID_INPUT)?;
-    let Some(evidence) = evidence.map(RawValue::get) else {
-        return reply(serde_json::json!({"status":"missing_evidence"}), None);
-    };
-    match &configuration.appraisal {
-        Some(appraisal) => match appraisal
-            .verifier
-            .verify(evidence.as_bytes(), &appraisal.context)
-        {
-            Ok(result) => reply(result, Some(evidence)),
-            Err(error) => reply(
-                serde_json::json!({"status":"appraisal_error", "error_status":status(error)}),
-                Some(evidence),
-            ),
-        },
-        None => reply(
-            serde_json::json!({"status":"not_appraised"}),
-            Some(evidence),
-        ),
+impl Configuration {
+    fn on_response(&mut self, response: &[u8]) -> Result<Vec<u8>, ProviderFailure> {
+        let input: ServiceInfoEvidence<'_> = serde_json::from_slice(response)
+            .map_err(|_| failure(1, "extraction", "invalid_input"))?;
+        let Some(evidence) = input.evidence.map(RawValue::get) else {
+            return reply(json!({"status":"missing_evidence"}), None);
+        };
+        let Some(appraisal) = self.appraisal.as_mut() else {
+            return reply(json!({"status":"not_appraised"}), Some(evidence));
+        };
+        let outcome = appraisal
+            .request_from_wire(evidence.as_bytes())
+            .and_then(|request| {
+                let result = appraisal.appraise(&request)?;
+                Ok(json!({"ear":result,"request_sha256":confido_core::sha256(&request)}))
+            });
+        let mut result = match outcome {
+            Ok(result) => result,
+            Err(error) => json!({"status":"appraisal_error","error":error}),
+        };
+        result["source_sha256"] = json!(confido_core::sha256(evidence.as_bytes()));
+        reply(result, Some(evidence))
     }
 }
-
-fn appraise(bytes: &[u8]) -> Result<Vec<u8>, i32> {
-    let result = confido_core::verify_request_json(bytes).map_err(status)?;
-    serde_json::to_vec(&result).map_err(|_| VERIFIER_FAILURE)
-}
-
-impl Provider for Configuration {
-    const MAX_INPUT: usize = confido_core::MAX_BUNDLE;
-    const INVALID_INPUT: i32 = INVALID_INPUT;
-    const PANIC_STATUS: i32 = VERIFIER_FAILURE;
-
-    fn create(bytes: &[u8]) -> Result<Self, Failure> {
-        let input: ConfigurationInput =
-            serde_json::from_slice(bytes).map_err(|_| Failure::new(INVALID_INPUT))?;
-        let appraisal = input
-            .appraisal
-            .map(|input| {
-                Ok(Appraisal {
-                    verifier: confido_core::PreparedVerifier::from_json(
-                        input.verifier.get().as_bytes(),
-                    )
-                    .map_err(status)?,
-                    context: confido_core::decode_context_json(input.context.get().as_bytes())
-                        .map_err(status)?,
-                })
-            })
-            .transpose()
-            .map_err(Failure::new)?;
+impl Configuration {
+    fn create_owned(bytes: &[u8]) -> Result<Self, ProviderFailure> {
+        let input: ConfigurationInput = serde_json::from_slice(bytes)
+            .map_err(|_| failure(1, "configuration", "invalid_input"))?;
+        if input.schema_version != 2 {
+            return Err(failure(4, "configuration", "unsupported_version"));
+        }
         let session_binding = input
             .session_binding
             .map(session_binding::SessionBinding::new)
             .transpose()
-            .map_err(|error| Failure::new(error as i32))?;
+            .map_err(|e| failure(e as i32, "binding", e.kind()))?;
         Ok(Self {
-            appraisal,
+            appraisal: input.appraisal.map(Appraisal::new).transpose()?,
             session_binding,
         })
     }
+    fn invoke_owned(
+        &mut self,
+        capability: &[u8],
+        revision: u32,
+        operation: &[u8],
+        input: &[u8],
+    ) -> Result<Vec<u8>, ProviderFailure> {
+        // Only EAR admission carries both an encoded request and a token.
+        // Keep the original input bound on every other operation.
+        if input.len() > MAX_BYTES
+            && !(capability == CAPABILITY && revision == 2 && operation == b"admit")
+        {
+            return Err(failure(1, "adapter", "resource_limit"));
+        }
+        if capability == connection::CAPABILITY.as_bytes() && revision == connection::REVISION {
+            let binding = self
+                .session_binding
+                .as_ref()
+                .ok_or_else(|| failure(4, "binding", "not_configured"))?;
+            return binding
+                .invoke(operation, input)
+                .map_err(|e| failure(e as i32, "binding", e.kind()));
+        }
+        if capability == observer::CAPABILITY.as_bytes()
+            && revision == observer::REVISION
+            && operation == observer::ON_RESPONSE.as_bytes()
+        {
+            return self.on_response(input);
+        }
+        if capability == CAPABILITY
+            && revision == 2
+            && operation == b"notices"
+            && !native::NOTICES.is_empty()
+        {
+            return encode(
+                json!({"media_type":"application/zip","archive_base64":STANDARD.encode(native::NOTICES)}),
+            );
+        }
+        if capability != CAPABILITY
+            || revision != 2
+            || ![b"appraise".as_slice(), b"admit"].contains(&operation)
+        {
+            return Err(failure(2, "adapter", "unsupported_operation"));
+        }
+        let appraisal = self
+            .appraisal
+            .as_mut()
+            .ok_or_else(|| failure(4, "configuration", "appraisal_not_configured"))?;
+        let result = if operation == b"appraise" {
+            appraisal.appraise(input)?
+        } else {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Admission {
+                request_base64: String,
+                token: String,
+            }
+            let input: Admission = serde_json::from_slice(input)
+                .map_err(|_| failure(1, "adapter", "invalid_input"))?;
+            if input.request_base64.len() > MAX_BYTES.div_ceil(3) * 4
+                || input.token.len() > MAX_BYTES
+            {
+                return Err(failure(1, "adapter", "resource_limit"));
+            }
+            let request = STANDARD
+                .decode(input.request_base64)
+                .map_err(|_| failure(1, "adapter", "invalid_input"))?;
+            appraisal.admit(&request, input.token.as_bytes())?
+        };
+        encode(result)
+    }
+}
 
+impl Provider for Configuration {
+    const MAX_INPUT: usize = MAX_ENVELOPE;
+    const MAX_CONFIGURATION: usize = MAX_BYTES;
+    const INVALID_INPUT: i32 = 1;
+    const PANIC_STATUS: i32 = 3;
+    fn create(bytes: &[u8]) -> Result<Self, Failure> {
+        Self::create_owned(bytes).map_err(Into::into)
+    }
     fn invoke(
         &mut self,
         capability: &[u8],
@@ -153,26 +382,8 @@ impl Provider for Configuration {
         operation: &[u8],
         input: &[u8],
     ) -> Result<Vec<u8>, Failure> {
-        if capability == connection::CAPABILITY.as_bytes() && revision == connection::REVISION {
-            let binding = self
-                .session_binding
-                .as_ref()
-                .ok_or_else(|| Failure::new(UNSUPPORTED_PROFILE))?;
-            return binding
-                .invoke(operation, input)
-                .map_err(|error| Failure::new(error as i32));
-        }
-        match (capability, revision, operation) {
-            (CAPABILITY, 1, b"appraise") => appraise(input),
-            (capability, observer::REVISION, operation)
-                if capability == observer::CAPABILITY.as_bytes()
-                    && operation == observer::ON_RESPONSE.as_bytes() =>
-            {
-                on_response(self, input)
-            }
-            _ => Err(UNSUPPORTED_OPERATION),
-        }
-        .map_err(Failure::new)
+        self.invoke_owned(capability, revision, operation, input)
+            .map_err(Into::into)
     }
 }
 
@@ -184,68 +395,62 @@ ga4gh_extension_runtime::export_provider!(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use confido_core::{VerificationError, VerificationErrorKind::*};
-
     #[test]
-    fn selective_extraction_preserves_null_and_raw_bytes_among_many_fields() {
-        let config = Configuration {
-            appraisal: None,
-            session_binding: None,
-        };
-        let mut response = String::from("{");
-        for n in 0..50_000 {
-            response.push_str(&format!("\"field{n}\":0,"));
+    fn collection_preserves_exact_evidence_and_rejects_ambiguous_keys() {
+        let mut config = Configuration::create(br#"{"schema_version":2}"#).unwrap();
+        for evidence in ["null", r#"{ "exact" : [1, 2] }"#] {
+            let raw = format!(r#"{{"unrelated":42,"evidence":{evidence}}}"#);
+            let reply: serde_json::Value =
+                serde_json::from_slice(&config.on_response(raw.as_bytes()).unwrap()).unwrap();
+            assert_eq!(reply["result"]["status"], "not_appraised");
+            assert_eq!(reply["artifacts"][0]["content"], evidence);
         }
-        response.push_str(r#""evidence":{ "exact" : [1, 2] }}"#);
+        assert!(config
+            .on_response(br#"{"evidence":null,"evidence":{}}"#)
+            .is_err());
+        assert!(config.on_response(b"{} trailing").is_err());
         let reply: serde_json::Value =
-            serde_json::from_slice(&on_response(&config, response.as_bytes()).unwrap()).unwrap();
-        assert_eq!(reply["artifacts"][0]["content"], r#"{ "exact" : [1, 2] }"#);
-        let reply: serde_json::Value =
-            serde_json::from_slice(&on_response(&config, br#"{"evidence":null}"#).unwrap())
-                .unwrap();
-        assert_eq!(reply["result"]["status"], "not_appraised");
-        assert_eq!(reply["artifacts"][0]["content"], "null");
-        // The old experimental property does not supply Evidence under this contract.
-        let legacy: serde_json::Value = serde_json::from_slice(
-            &on_response(&config, br#"{"attestation":{"legacy":true}}"#).unwrap(),
-        )
-        .unwrap();
-        assert_eq!(legacy["result"]["status"], "missing_evidence");
-        assert_eq!(on_response(&config, b"{} trailing"), Err(INVALID_INPUT));
-        for duplicate in [
-            br#"{"evidence":null,"evidence":{}}"#.as_slice(),
-            br#"{"evidence":{"first":1},"evidence":{"second":2}}"#.as_slice(),
-        ] {
-            assert_eq!(on_response(&config, duplicate), Err(INVALID_INPUT));
-        }
+            serde_json::from_slice(&config.on_response(b"{}").unwrap()).unwrap();
+        assert_eq!(reply["result"]["status"], "missing_evidence");
     }
-
     #[test]
-    fn only_omitted_appraisal_selects_collection_mode() {
-        assert!(Configuration::create(b"{}").unwrap().appraisal.is_none());
-        for invalid in [br#"{"appraisal":null}"#.as_slice(), br#"{"appraisal":{}}"#] {
-            let failure = Configuration::create(invalid).err().unwrap();
-            assert_eq!(failure.status(), INVALID_INPUT);
-        }
-    }
-
-    #[test]
-    fn backend_error_categories_map_to_sdk_abi_statuses() {
-        for (kind, expected) in [
-            (InvalidInput, 1),
-            (InvalidPolicy, 1),
-            (InvalidContext, 1),
-            (ResourceLimit, 1),
-            (UnsupportedProfile, 4),
-            (UnsupportedVersion, 4),
-            (Internal, 3),
+    fn old_contracts_and_bound_calls_do_not_select_a_fallback() {
+        for input in [
+            br#"{"schema_version":1}"#.as_slice(),
+            br#"{"schema_version":2,"appraisal":null}"#,
+            br#"{"schema_version":2,"appraisal":{}}"#,
         ] {
-            assert_eq!(
-                status(
-                    VerificationError::new(kind).with_private_details("PRIVATE_BACKEND_FAILURE")
-                ),
-                expected
-            );
+            assert!(Configuration::create(input).is_err());
+        }
+        let mut config = Configuration::create(br#"{"schema_version":2}"#).unwrap();
+        assert_eq!(
+            config
+                .invoke(CAPABILITY, 1, b"appraise", b"{}")
+                .unwrap_err()
+                .status(),
+            2
+        );
+        assert_eq!(
+            config
+                .invoke(connection::CAPABILITY.as_bytes(), 1, b"prepare", b"{}")
+                .unwrap_err()
+                .status(),
+            4
+        );
+        assert_eq!(
+            Configuration::create(br#"{"schema_version":2,"session_binding":{}}"#)
+                .err()
+                .unwrap()
+                .status(),
+            1
+        );
+    }
+    #[test]
+    fn c_and_sdk_status_numbers_are_translated() {
+        assert_eq!(invocation(2).unwrap_err().error_status, 1);
+        assert_eq!(invocation(7).unwrap_err().error_status, 4);
+        for code in [9, 10, 11, 12, 13, 14, 17, u32::MAX] {
+            assert_eq!(invocation(code).unwrap_err().error_status, 3);
         }
     }
 }

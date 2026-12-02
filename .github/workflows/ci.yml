@@ -72,7 +72,14 @@ jobs:
         run: make observer-protocol
       - name: Exercise the independently built workflow provider
         run: make workflow-extension
-      - name: Exercise the Verifier adapter
+      - name: Prepare pinned Confido source
+        id: confido-source
+        run: python3 -c "import sys; sys.path.insert(0, 'extensions/confido'); from package import native_source; print('path=' + str(native_source()))" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: ${{ steps.confido-source.outputs.path }}/go.mod
+          cache: false
+      - name: Exercise the Confido native adapter
         run: make confido-extension
 
   # Known advisories (RustSec) for the crates in `Cargo.lock`; accepted ones
@@ -126,7 +133,16 @@ jobs:
           python -m pip install --no-deps "$RUNNER_TEMP"/workflow-dist/*.whl
           make workflow-bindings PYTHON=python
 
-      - name: Exercise the Verifier adapter through the installed Python SDK
+      - name: Prepare pinned Confido source
+        if: matrix.python == '3.11'
+        id: confido-source
+        run: python -c "import sys; sys.path.insert(0, 'extensions/confido'); from package import native_source; print('path=' + str(native_source()))" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        if: matrix.python == '3.11'
+        with:
+          go-version-file: ${{ steps.confido-source.outputs.path }}/go.mod
+          cache: false
+      - name: Exercise the Confido native adapter through the installed Python SDK
         if: matrix.python == '3.11'
         run: |
           make confido-extension
