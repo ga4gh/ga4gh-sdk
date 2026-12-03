@@ -157,6 +157,19 @@ fn cli(home: &TempDir, args: &[&str]) -> (bool, String, String) {
 /// doesn't leave a `login` polling the provider.
 struct KillOnDrop(Child);
 
+impl KillOnDrop {
+    fn signal(&self, signal: &str) {
+        let status = Command::new("kill")
+            .args([signal, &self.0.id().to_string()])
+            .status()
+            .expect("could not signal the login process");
+        assert!(
+            status.success(),
+            "kill {signal} failed for the login process"
+        );
+    }
+}
+
 impl Drop for KillOnDrop {
     fn drop(&mut self) {
         let _ = self.0.kill();
@@ -218,6 +231,12 @@ fn login(home: &TempDir, answer: &str) -> (bool, String) {
         url.starts_with(&format!("{}/device?user_code=", issuer())),
         "{url}"
     );
+    // Keycloak 26.8.2 publishes the approved device code before committing
+    // both session caches. A concurrent token poll can see a user session
+    // without its client session and fail in DeviceGrantType with HTTP 500.
+    // Keep the poller stopped until the consent request has completed.
+    // KillOnDrop also kills a stopped process if the approval fails.
+    child.signal("-STOP");
     let approval = Command::new("bash")
         .arg(approve_script())
         .args([url.as_str(), answer])
@@ -228,6 +247,7 @@ fn login(home: &TempDir, answer: &str) -> (bool, String) {
         "approve-device.sh failed: {}",
         String::from_utf8_lossy(&approval.stderr)
     );
+    child.signal("-CONT");
 
     // The rest of the output, until the CLI exits and closes standard error.
     while next_line(&mut shown).is_some() {}
