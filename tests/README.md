@@ -303,8 +303,8 @@ elixircloud/trs-filer:sha-<commit>`.
 
 This suite runs `ga4gh-cli login` with the OpenID Connect device flow against
 a real provider: [Keycloak](https://www.keycloak.org/) 26.8.2, pinned by tag
-and digest. It needs a running Docker daemon, `curl` and network access to
-pull the image.
+and digest. It needs a Unix host with a running Docker daemon, `curl`,
+`kill` and network access to pull the image.
 
 ```sh
 tests/run-keycloak-integration.sh
@@ -331,6 +331,13 @@ does in the browser: it opens the verification URL with the code, signs in
 through the login form and answers the consent page, which Keycloak always
 shows for the device grant. It relies on the HTML forms of Keycloak's default
 login theme, so a Keycloak update may need changes there.
+
+The test pauses the CLI process with `SIGSTOP` while the script answers the
+consent page, then resumes it with `SIGCONT` after the script succeeds.
+Keycloak 26.8.2 can expose an approved device code before both session caches
+are committed; polling in that interval can fail with a server-side
+`DeviceGrantType` null-pointer exception. Waiting for the consent request to
+finish avoids that race. If approval fails, the test kills the paused CLI.
 
 The tests run the `ga4gh-cli` binary with a temporary home directory whose
 configuration has a `REGISTRY` section with `oidc` settings for the realm,
