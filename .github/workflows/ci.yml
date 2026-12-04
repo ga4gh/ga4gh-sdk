@@ -75,7 +75,7 @@ jobs:
       - name: Prepare pinned Confido source
         id: confido-source
         run: python3 -c "import sys; sys.path.insert(0, 'extensions/confido'); from package import native_source; print('path=' + str(native_source()))" >> "$GITHUB_OUTPUT"
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: ${{ steps.confido-source.outputs.path }}/go.mod
           cache: false
@@ -137,7 +137,7 @@ jobs:
         if: matrix.python == '3.11'
         id: confido-source
         run: python -c "import sys; sys.path.insert(0, 'extensions/confido'); from package import native_source; print('path=' + str(native_source()))" >> "$GITHUB_OUTPUT"
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: matrix.python == '3.11'
         with:
           go-version-file: ${{ steps.confido-source.outputs.path }}/go.mod
