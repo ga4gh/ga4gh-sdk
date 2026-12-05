@@ -75,7 +75,7 @@ jobs:
       - name: Prepare pinned Confido source
         id: confido-source
         run: python3 -c "import sys; sys.path.insert(0, 'extensions/confido'); from package import native_source; print('path=' + str(native_source()))" >> "$GITHUB_OUTPUT"
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: ${{ steps.confido-source.outputs.path }}/go.mod
           cache: false
@@ -92,7 +92,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e # v2.90.10
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
           tool: cargo-deny@0.20.2
       - name: Check advisories
@@ -137,7 +137,7 @@ jobs:
         if: matrix.python == '3.11'
         id: confido-source
         run: python -c "import sys; sys.path.insert(0, 'extensions/confido'); from package import native_source; print('path=' + str(native_source()))" >> "$GITHUB_OUTPUT"
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: matrix.python == '3.11'
         with:
           go-version-file: ${{ steps.confido-source.outputs.path }}/go.mod
@@ -272,7 +272,7 @@ jobs:
         run: |
           rustup toolchain install
           rustup component add llvm-tools-preview
-      - uses: taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e # v2.90.10
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
           tool: cargo-llvm-cov@0.9.1
       # The lowest supported Python version of the `python` job
