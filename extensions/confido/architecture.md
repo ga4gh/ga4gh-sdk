@@ -64,19 +64,25 @@ Appraisal Policy for Attestation Results before permitting an action.
 
 ## Data path
 
+The diagram follows a Service Info observation with successful appraisal
+invocation and EAR admission. The authenticated result can describe a negative
+appraisal.
+
 ```mermaid
 flowchart TD
     T[Attester] -->|Evidence| S[Service Info endpoint]
     S -->|Raw response| I[SDK ServiceInfo reader]
     I -->|on_response bytes| A[SDK Confido adapter]
     C[Local approval and attempt] --> A
-    Q[Standalone request v4] --> A
-    A -->|Confido request v4| N[Confido C ABI 3 / Veraison]
-    N -->|Original signed EAR| A
-    A -->|Authenticate and bind local expectations| R[Token and canonical claims]
-    A -->|Original source artifact and separate digests| H[SDK observer records]
-    R --> P[Application admission policy]
-    H -->|Explicit access| P
+    subgraph Confido[Confido library]
+        V[Native Veraison appraisal] -->|Original signed EAR| E[EAR authentication]
+    end
+    A -->|Request v4| V
+    A -->|Original request and local expectations| E
+    E -->|Original EAR and authenticated claims| A
+    A -->|Observer result and source artifact| H[SDK records and private artifact files]
+    H -->|Explicit access| P[Application / Relying Party]
+    P --> D[Apply result policy and decide action]
 ```
 
 For an observer call, the application creates a configured provider instance
@@ -94,8 +100,9 @@ operations and translates failures into the SDK capability contract.
 With collection-only configuration (`{}`), the observer retains Evidence without
 invoking appraisal. Standalone `appraise` accepts a caller-supplied request v4
 directly. Result-only `admit` authenticates an existing EAR against the original
-request and local expectations. The diagram shows both the standalone and
-observer entry points when appraisal is configured.
+request and local expectations through Confido's EAR authentication. These
+standalone operations return their result to the caller through the generic
+invocation API.
 
 Standalone `appraise` preserves every request-body byte, including trailing
 whitespace. For observer calls the adapter retains exact extracted source JSON,
@@ -124,7 +131,9 @@ validation of a present value for appraisal. Duplicate `evidence` keys fail
 extraction. Local instance configuration supplies appraisal settings independently
 of this response.
 
-The adapter returns the shared observer envelope with `result` and `artifacts`.
+The adapter returns the shared observer envelope with required `result` and
+optional `artifacts`. An empty artifact list is omitted, including for
+`missing_evidence`.
 After appraisal completes and EAR admission succeeds, `result` contains the original
 EAR and authenticated claims plus the source and request digests. Collection
 without appraisal yields `not_appraised`. Appraisal or EAR admission failure
@@ -138,6 +147,9 @@ temporary files. It correlates observations with the requested endpoint,
 response digest and observation time. The application reads these records
 explicitly and applies its own policy. Collection states and technical failures
 remain distinguishable from signed negative Attestation Results.
+
+Endpoint URLs can contain sensitive query parameters or userinfo. Treat
+explicitly accessed correlation data as private when logging or sharing records.
 
 The [observer reference](README.md#observe-service-info) specifies output fields
 and the [shared protocol guide](../../extension-protocol/README.md) defines the
@@ -221,3 +233,8 @@ replies at 64 MiB. Superseded callbacks are skipped before dispatch; active ones
 are drained, and late completion cannot replace newer observations. HTTP failure
 retains earlier records with original timestamps. Rust-held records retain files;
 Python snapshots copy content and may outlive their temporary paths.
+
+The reply limit applies to the serialized JSON envelope, which can carry an
+EAR, authenticated claims and the source encoded as an artifact string.
+The retained-reply budget counts encoded reply bytes. Response bodies, decoded
+values, native engine state and caller-held records consume additional memory.
