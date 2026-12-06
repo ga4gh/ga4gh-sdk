@@ -5,11 +5,11 @@ existing generic extension host. The provider is a Rust C ABI module containing
 an embedded Confido C ABI library. The implementation language of the engine is
 not part of the SDK interface. No verifier subprocess or service is required.
 
-Applications can appraise Evidence directly or attach the provider to a
-`ServiceInfo` reader. The attached provider extracts Evidence from the service
-response and delegates appraisal to Confido. The SDK host retains the output
-for the application. A separate connection capability supplies the signed
-session-binding fixture.
+Standalone `appraise` accepts a caller-supplied Confido request v4. When attached
+to a `ServiceInfo` reader, the provider extracts producer Evidence from the
+response and uses Confido to adapt it into request v4 for appraisal. The SDK host
+retains observer output for the application. A separate connection capability
+supplies the signed session-binding fixture.
 
 The [provider guide](README.md) documents configuration and invocation. The
 [session-binding guide](session-binding.md) describes the fixture protocol and
@@ -66,7 +66,8 @@ Appraisal Policy for Attestation Results before permitting an action.
 
 The diagram follows a Service Info observation with successful appraisal
 invocation and EAR admission. The authenticated result can describe a negative
-appraisal.
+appraisal. Native Veraison appraisal uses Confido's C ABI 3. EAR authentication
+runs in Confido's thin Rust client, linked into the SDK provider.
 
 ```mermaid
 flowchart TD
@@ -74,9 +75,7 @@ flowchart TD
     S -->|Raw response| I[SDK ServiceInfo reader]
     I -->|on_response bytes| A[SDK Confido adapter]
     C[Local approval and attempt] --> A
-    subgraph Confido[Confido library]
-        V[Native Veraison appraisal] -->|Original signed EAR| E[EAR authentication]
-    end
+    V[Confido native Veraison / C ABI 3] -->|Original signed EAR| E[Confido thin Rust client / EAR authentication]
     A -->|Request v4| V
     A -->|Original request and local expectations| E
     E -->|Original EAR and authenticated claims| A
