@@ -5,6 +5,41 @@ existing generic extension host. The provider is a Rust C ABI module containing
 an embedded Confido C ABI library. The implementation language of the engine is
 not part of the SDK interface. No verifier subprocess or service is required.
 
+Applications can appraise Evidence directly or attach the provider to a
+`ServiceInfo` reader. The attached provider extracts Evidence from the service
+response and delegates appraisal to Confido. The SDK host retains the output
+for the application. A separate connection capability supplies the signed
+session-binding fixture.
+
+The [provider guide](README.md) documents configuration and invocation. The
+[session-binding guide](session-binding.md) describes the fixture protocol and
+transport integration. The [qualification record](qualification.md) identifies
+the tested artifacts, platforms and remaining deployment limits.
+
+## RATS vocabulary
+
+This integration uses the roles and artifacts of RFC 9334. Remote attestation
+includes Evidence production, appraisal and a Relying Party decision.
+[RATS terminology](https://www.rfc-editor.org/rfc/rfc9334.html#section-4).
+
+| Term | Meaning in this integration |
+| --- | --- |
+| Attester | Produces Evidence about a target environment. |
+| Evidence | Claims about that environment supplied to a Verifier for appraisal. |
+| Verifier | Appraises Evidence using policy and supporting material. Confido implements this role. |
+| Endorsements | Statements that support appraisal of the target environment or its keys. |
+| Reference Values | Expected values used to appraise measurements or other claims. |
+| Appraisal Policy for Evidence | Rules used by the Verifier. The selected Confido context determines the supported fixed policy. |
+| Attestation Results | Verifier output describing appraisal findings. Here the native engine produces a signed EAR. |
+| EAR | EAT Attestation Results, returned as a signed token in Confido's native `go-ear-dotted/1` format. |
+| Relying Party | Application logic that consumes Attestation Results and decides whether to act. |
+| Appraisal Policy for Attestation Results | Application rules for evaluating those results before permitting an action. |
+
+The Verifier library and the application's Relying Party logic execute in the
+same SDK process. The native provider is trusted executable code. The metadata
+endpoint can relay Evidence produced elsewhere, so its URL alone does not
+identify the Attester or the environment described by that Evidence.
+
 ## Ownership and trust
 
 | Layer | Owner and responsibility |
@@ -22,21 +57,45 @@ The native operator admits one unsigned CoRIM/model selection and signing key.
 Caller expectations are independent of discovery and peer messages. A syntactically
 admitted material is not authenticated publisher provenance. The adapter checks
 engine selection against caller pins and authenticates original EAR bytes against
-those expectations. Native success may carry a signed negative result. Application
-permission is a separate decision.
+those expectations. EAR admission checks the signature, validity and association
+with the request, selection and attempt. Native success may carry a signed
+negative result. The application evaluates the authenticated claims under its
+Appraisal Policy for Attestation Results before permitting an action.
 
 ## Data path
 
 ```mermaid
 flowchart TD
-    C[Local approval and attempt] --> A[SDK Confido adapter]
-    S[Service Info raw evidence] --> A
-    A -->|Exact request v4| N[Confido C ABI 3 / Veraison]
+    T[Attester] -->|Evidence| S[Service Info endpoint]
+    S -->|Raw response| I[SDK ServiceInfo reader]
+    I -->|on_response bytes| A[SDK Confido adapter]
+    C[Local approval and attempt] --> A
+    Q[Standalone request v4] --> A
+    A -->|Confido request v4| N[Confido C ABI 3 / Veraison]
     N -->|Original signed EAR| A
     A -->|Authenticate and bind local expectations| R[Token and canonical claims]
     A -->|Original source artifact and separate digests| H[SDK observer records]
     R --> P[Application admission policy]
+    H -->|Explicit access| P
 ```
+
+For an observer call, the application creates a configured provider instance
+and explicitly attaches it to a `ServiceInfo` reader. The reader fetches the
+response through its configured transport and passes its raw body to
+`ga4gh.service-info.observer` revision 1, operation `on_response`.
+
+The adapter extracts the top-level `evidence` value. Confido constructs the
+appraisal request from that producer input and locally selected context,
+material/model identities, nonce and certificate collateral. Peer-provided
+policy or context fields cannot replace the local selection. Confido owns
+Evidence parsing, appraisal and EAR authentication. The adapter routes these
+operations and translates failures into the SDK capability contract.
+
+With collection-only configuration (`{}`), the observer retains Evidence without
+invoking appraisal. Standalone `appraise` accepts a caller-supplied request v4
+directly. Result-only `admit` authenticates an existing EAR against the original
+request and local expectations. The diagram shows both the standalone and
+observer entry points when appraisal is configured.
 
 Standalone `appraise` preserves every request-body byte, including trailing
 whitespace. For observer calls the adapter retains exact extracted source JSON,
@@ -44,6 +103,74 @@ then Confido adapts producer wire into a different request representation.
 Source, request, request evidence, CoRIM CBOR and fixed rendered Rego each retain
 their specified identities; reserialization never claims unchanged source identity.
 See [configuration and migration](README.md#interfaces-and-migration).
+
+### Service Info source and observer output
+
+The `evidence` property is an adapter-specific convention. GA4GH Service Info
+and RATS do not define this property's Evidence format. This partial response
+illustrates the source location, with the actual payload determined by Confido's
+supported producer format.
+
+```json
+{
+  "id": "example-service",
+  "evidence": {"profile_specific_evidence": "..."}
+}
+```
+
+The extracted JSON value retains its exact text, including internal whitespace
+and explicit `null`. An absent property yields `missing_evidence`. Confido owns
+validation of a present value for appraisal. Duplicate `evidence` keys fail
+extraction. Local instance configuration supplies appraisal settings independently
+of this response.
+
+The adapter returns the shared observer envelope with `result` and `artifacts`.
+After appraisal completes and EAR admission succeeds, `result` contains the original
+EAR and authenticated claims plus the source and request digests. Collection
+without appraisal yields `not_appraised`. Appraisal or EAR admission failure
+yields `appraisal_error` with safe error classifications. The extracted source
+is retained as an artifact even when appraisal fails. Observer invocation,
+envelope decoding and host storage failures become host record errors.
+Extraction failures also fail the observer call.
+
+The generic host retains opaque result JSON, artifact content and private
+temporary files. It correlates observations with the requested endpoint,
+response digest and observation time. The application reads these records
+explicitly and applies its own policy. Collection states and technical failures
+remain distinguishable from signed negative Attestation Results.
+
+The [observer reference](README.md#observe-service-info) specifies output fields
+and the [shared protocol guide](../../extension-protocol/README.md) defines the
+envelope. Source correlation identifies the response behind a retained
+observation.
+Protected dispatch uses the separate connection-admission path below.
+
+## Appraisal and connection guarantees
+
+The verifier capability's metadata advertises `scope: evidence_only` and an
+empty `binding_profiles` list. These are implementation metadata for
+`ga4gh.attestation.verifier` revision 2. The packaged provider also exposes
+`ga4gh.transport.connection` revision 1 through the independent binding C ABI.
+A signed EAR from the appraisal path therefore needs separate connection-binding
+and application-policy checks before it can support protected dispatch.
+
+| Path | Outcome or target | Remaining requirement |
+| --- | --- | --- |
+| Standalone appraisal or Service Info observation | Authenticated EAR associated with the request and locally approved selection and attempt. Collection-only mode retains the source. | The Relying Party evaluates the claims. Observation has no per-request challenge channel and cannot establish fresh exchange with the producer or bind the result to the current TLS peer. |
+| Signed connection-binding fixture | A fresh challenge and signed commitment to the live TLS connection. The host sends protected traffic only on that admitted socket. | The fixture uses synthetic evidence. Production hardware and workload composition remain in [#377](https://github.com/ga4gh/ga4gh-sdk/issues/377). |
+| Production Attester/Verifier composition planned in #377 | The selected profile must connect authenticated Evidence and its appraisal to locally derived connection expectations. | Establish the attested boundary, key/workload placement, freshness mechanism and claim coverage with deployment evidence. |
+
+The fixture's connection challenge and an appraisal attempt nonce serve different
+paths. Configuring a nonce and validity bounds for an observer supplies local
+expectations, while a fresh exchange requires a protocol with the producer.
+Freshness also depends on when the underlying claims were generated.
+[RATS freshness considerations](https://www.rfc-editor.org/rfc/rfc9334.html#section-10).
+
+Binding and appraisal coverage depend on the selected profile and deployment.
+Workload placement, revocation/currentness and application or GPU measurement
+coverage require their own evidence. The
+[qualification limits](qualification.md#reused-evidence-and-unperformed-work)
+identify the current verification boundary.
 
 ## Decision: embed the native module
 
@@ -85,8 +212,8 @@ prove that the TLS peer owns the attested workload key. The separate binding
 path preserves the connection gate and delegates cryptography to Confido. Its
 historical `confido-binding-fixture-v1` name describes the supported synthetic
 binding protocol; it is not hardware evidence appraisal. Production workload
-composition remains SDK #377. No HTTPS route or arbitrary policy injection is
-advertised by this adapter.
+composition remains SDK #377. Appraisal executes locally through the embedded
+module using Confido's supported fixed policy contexts.
 
 The unchanged observer host bounds replies at 64 MiB, artifacts at 16, matching
 observers at 16, in-flight reads at 16, endpoint cache at 16, and retained encoded
