@@ -94,7 +94,7 @@ GA4GH_TRS_PUBLIC_TESTS=1 pytest tests/test_trs_public.py
 | `DRS`, `DrsResolver` | Read DRS objects and access URLs, one at a time or in bulk, wait while the server prepares them, and plan access for `drs://` URIs; read full JSON including unknown fields. See [Using DRS](#using-drs). |
 | `WES`, `Run`, `RunRequest` | Start runs (with workflow attachments), list, inspect, poll, and cancel WES runs, and read their tasks; read full JSON including unknown fields. See [Using WES](#using-wes). |
 | `TRS`, `Tool`, `ToolVersion`, `FileWrapper`, `ToolFile`, `ToolPage` | List tools page by page, read tools, versions, descriptors, test files, file lists, ZIP archives and container files of TRS 2.0.1 and 2.0.2 registries; read full JSON including unknown fields. See [Using TRS](#using-trs). |
-| Service Registry | Available in the Rust SDK, not yet as a Python client class. |
+| `ServiceRegistry`, `ExternalService` | List the services of a GA4GH Service Registry 1.0, optionally of one type artifact, get one service by ID, and list the service types; read full JSON including unknown fields. See [Using the Service Registry](#using-the-service-registry). |
 | Native extension manager | Explicit C ABI v1 installation, resolution, modules, instances and invocation handles through `ExtensionManager`. `ExtensionInstance.invoke(..., max_output_bytes=n)` bounds native replies before copying. Native calls release the GIL; raw pointers are not exposed. The separate `ga4gh-workflow` distribution supplies workflow-specific types. See the [extension guide](../docs/extensions.md#python). |
 
 Enabled extensions advertising the generic connection capability activate the
@@ -891,6 +891,69 @@ section of `~/.ga4gh-cli/config.json`, use `config.from_file(ServiceType.TRS)`. 
 streaming ZIP download (`responses::files_zip`) of the Rust SDK is not bound yet; use
 `TRS.get_files_zip()` with a `limit`.
 
+## Using the Service Registry
+
+`ServiceRegistry` is a client for a GA4GH Service Registry (Service Registry 1.0), which
+lists GA4GH services and their base URLs. It reads them through the Rust registry client,
+as the CLI's `registry` commands do, so a client can find a service's API root instead of
+configuring each one:
+
+```python
+from ga4gh_sdk import TES, Configuration, ServiceRegistry
+
+registry = ServiceRegistry(Configuration("https://registry.example.org/ga4gh/registry/v1"))
+for service in registry.list_services(artifact="tes"):
+    print(service.id, service.name, service.url)
+
+for service_type in registry.list_service_types():
+    print(service_type["group"], service_type["artifact"], service_type["version"])
+
+service = registry.get_service("org.example.tes")
+tes = TES(Configuration(service.url))
+```
+
+The checked-in [registry example](examples/registry_list.py) lists the service types and
+the services of a registry, optionally of one type. Run it from `python/`:
+
+```sh
+python examples/registry_list.py https://registry.example.org/ga4gh/registry/v1 --type tes
+```
+
+The Python test suite runs this file against a mock registry.
+
+- `ServiceRegistry(config)` builds a client for the registry whose API root is
+  `config`'s base path, such as `https://host/ga4gh/registry/v1`. It sends no request.
+- `ServiceRegistry.list_services(*, artifact=None)` returns the registry's services as
+  `ExternalService`s, in the registry's order. With `artifact`, such as `"tes"`, it returns
+  only the services whose type has that artifact, ignoring its case, as
+  `ga4gh-cli registry list --type` does. The registry has no such filter: it sends all
+  services, and the client filters them. An empty `artifact` raises `ValueError` before
+  a request.
+- `ServiceRegistry.get_service(id)` returns one service. The ID is sent as one
+  percent-encoded URL path segment; an empty ID, `.` and `..` raise `ValueError` before a
+  request.
+- `ServiceRegistry.list_service_types()` returns the distinct types of the registry's
+  services as `dict`s with `group`, `artifact` and `version`, and
+  `ServiceRegistry.service_info()` the service info of the registry itself as a `dict`.
+- `config` is the client's configuration and `transport` a `Transport` with it, for
+  further endpoints of a registry implementation.
+- Reads send no token unless the configuration has one (see
+  [Authentication](#authentication)); a registry may still require one.
+- Errors: failed requests, such as a missing service (`404`) or a wrong API root, and
+  responses that don't fit the Service Registry models, such as a service without `url`,
+  raise `RuntimeError`. The message has the HTTP status, not the server's response
+  body.
+
+An `ExternalService` has the fields of the specification: `id`, `name`, `type` (a `dict`
+with `group`, `artifact` and `version`), `artifact` (the artifact of `type`, as the
+registry sent it), `description`, `organization` (a `dict` with `name` and `url`),
+`contact_url`, `documentation_url`, `created_at`, `updated_at`, `environment`, `version`
+and `url`, the service's base URL. It holds the JSON of the Rust SDK's model, including
+fields that the specification doesn't define, also inside `type` and `organization`:
+`to_dict()` returns it as a new `dict` and `json()` as JSON text. Fields of the model that
+the registry sent as `null` are left out. To read a `REGISTRY` section of
+`~/.ga4gh-cli/config.json`, use `config.from_file(ServiceType.REGISTRY)`.
+
 ## Extending the bindings
 
 The bindings are meant as a base for clients of services that add endpoints or
@@ -918,6 +981,10 @@ that extend them, but the clients return instances of the base classes.
 (`api_version`, `tag_filter` and `discovery`) are taken by the base class; a subclass's
 `__init__` receives them too. The result classes (`Tool`, `ToolVersion`, `FileWrapper`,
 `ToolFile` and `ToolPage`) allow subclasses for Rust crates, like those of DRS.
+
+`ServiceRegistry` can be subclassed too; it sends no request before a subclass's
+`__init__` runs, and its `transport` reaches further endpoints of a registry
+implementation. `ExternalService` allows subclasses for Rust crates, like the TRS results.
 
 ### Further endpoints
 
@@ -1054,6 +1121,10 @@ The TRS classes (`PyTRS`, `PyTool` and so on, in `clients::trs`) follow it too;
 builds a client with the default options and `PyTRS::with_options(config, options,
 discovery)` one with `TrsOptions`; its `inner` field holds the library's `TRS`.
 `PyToolPage` keeps the response's `HeaderMap` in `headers`.
+The Service Registry classes (`PyServiceRegistry` and `PyExternalService`, in
+`clients::registry`) follow it as well; `clients::registry::register(py, m)` registers
+both. `PyServiceRegistry::new(config)` builds a client without a request; its `inner`
+field holds the library's `ServiceRegistry`.
 
 `PyAsyncTES` keeps its state in its `transport` field:
 
@@ -1076,7 +1147,8 @@ client's configuration or HTTP client through `with_transport` instead of `confi
 The result classes that keep JSON describe one JSON value: `PyTesTask`,
 `PyTesListTasksResponse`, `PyRunRequest`, `PyRunLog`, `PyTaskLog`, `PyRunSummary`,
 `PyRunListResponse`, `PyTaskListResponse`, `PyDrsObject`, `PyAccessURL`,
-`PyBulkAccessURL`, `PyTool`, `PyToolVersion`, `PyFileWrapper` and `PyToolFile`. Read the
+`PyBulkAccessURL`, `PyTool`, `PyToolVersion`, `PyFileWrapper`, `PyToolFile` and
+`PyExternalService`. Read the
 value with `raw()` and its model with `inner()`; the list responses also return their
 items with `tasks()`, `runs()` and `task_logs()`. The typed getters, `json()` and
 `to_dict()` describe that value, including fields that the models don't know.
@@ -1085,8 +1157,8 @@ or `WES.run()` sends also use that value.
 
 The classes have no setters. To change a value, change a copy of `raw()` and build a new
 instance: with `from_value` for `PyTesTask` and `PyRunRequest`, and with `from_json` for
-the other classes that keep a server's JSON. The TRS classes keep the JSON of their model,
-so build them from a changed model with `new`.
+the other classes that keep a server's JSON. The TRS classes and `PyExternalService` keep
+the JSON of their model, so build them from a changed model with `new`.
 
 ```rust
 let mut raw = task.raw().clone();

@@ -26,8 +26,8 @@ and models. Optional native extensions add workflow contracts and Evidence appra
 | Service Info | Read metadata from a configured service. |
 | Service Registry | Discover services and service types from a registry. |
 
-Coverage differs by interface: Service Registry is available in Rust and the CLI,
-while the other APIs also have Python clients. See the
+All APIs are available in Rust, the CLI and Python, but the operations covered differ
+by interface. See the
 [interface matrix](docs/usage.md#available-interfaces) for operations and
 [API compatibility](docs/api_compatibility.md) for supported contracts and limits.
 
