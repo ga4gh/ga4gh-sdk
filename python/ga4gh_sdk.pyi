@@ -1,9 +1,9 @@
-"""Python clients for GA4GH TES, WES, DRS, TRS and Service Info APIs.
+"""Python clients for GA4GH TES, WES, DRS, TRS, Service Registry and Service Info APIs.
 
 Build a `Configuration` with the service's API root, then a client for its API: `TES`
-(or `AsyncTES` for `asyncio`), `WES`, `DRS` (and `DrsResolver` for `drs://` URIs) or
-`TRS`. `ServiceInfo` reads any service's service info, and `Transport` sends requests to
-further endpoints. The clients return typed result objects that keep the server's full
+(or `AsyncTES` for `asyncio`), `WES`, `DRS` (and `DrsResolver` for `drs://` URIs), `TRS`
+or `ServiceRegistry`. `ServiceInfo` reads any service's service info, and `Transport`
+sends requests to further endpoints. The clients return typed result objects that keep the server's full
 JSON, including fields that the SDK's models don't know.
 
 All classes except the enums can be subclassed. Synchronous network methods release the
@@ -1428,6 +1428,127 @@ class TRS:
 
         Raises:
             ValueError: An ID is empty, `.` or `..`.
+            RuntimeError: The request failed.
+        """
+
+class ExternalService:
+    """A service of a Service Registry, with its base URL and its JSON.
+
+    `json()` and `to_dict()` return the service as JSON, including fields that the Service
+    Registry models don't know.
+    """
+
+    @property
+    def id(self) -> str:
+        """The service's ID, such as `"org.example.tes"`."""
+    @property
+    def name(self) -> str:
+        """The service's name."""
+    @property
+    def type(self) -> _JSONObject:
+        """The service's type as a `dict` with `group`, `artifact` and `version`."""
+    @property
+    def artifact(self) -> str:
+        """The artifact of the service's type, such as `"tes"`, as the registry sent it."""
+    @property
+    def description(self) -> str | None:
+        """The service's description."""
+    @property
+    def organization(self) -> _JSONObject:
+        """The organization that provides the service, as a `dict` with `name` and `url`."""
+    @property
+    def contact_url(self) -> str | None:
+        """The URL to contact the service's provider, such as a `mailto:` URL."""
+    @property
+    def documentation_url(self) -> str | None:
+        """The URL of the service's documentation."""
+    @property
+    def created_at(self) -> str | None:
+        """When the service was first deployed, as the registry sent it (RFC 3339)."""
+    @property
+    def updated_at(self) -> str | None:
+        """When the service was last updated, as the registry sent it (RFC 3339)."""
+    @property
+    def environment(self) -> str | None:
+        """The service's environment, such as `"prod"` or `"test"`."""
+    @property
+    def version(self) -> str:
+        """The version of the service."""
+    @property
+    def url(self) -> str:
+        """The service's base URL: the API root to configure a client of its type with."""
+    def json(self) -> str:
+        """Gives the service as JSON text."""
+    def to_dict(self) -> _JSONObject:
+        """Gives the service as a new `dict`."""
+
+class ServiceRegistry:
+    """A GA4GH Service Registry client (Service Registry 1.0), to discover services.
+
+    Building the client sends no request, and reads send no token unless the configuration
+    has one. Service IDs are sent as one percent-encoded URL path segment; empty IDs, `.`
+    and `..` raise `ValueError` before a request. Failed requests, such as for a missing
+    service (404), and responses that don't fit the Service Registry models raise
+    `RuntimeError`.
+    """
+
+    def __init__(self, config: Configuration) -> None:
+        """Builds a client for the registry at the configuration's API root.
+
+        Args:
+            config: The registry's configuration, with an API root such as
+                `https://registry.example.org/ga4gh/registry/v1`.
+        """
+    @property
+    def config(self) -> Configuration:
+        """The client's configuration."""
+    @property
+    def transport(self) -> Transport:
+        """A transport with the client's configuration, for further endpoints."""
+    def list_services(self, *, artifact: str | None = None) -> list[ExternalService]:
+        """Lists the services in the registry.
+
+        Args:
+            artifact: Only services whose type has this artifact, such as `"tes"`; the case
+                is ignored. The registry sends all services, and the client filters them.
+
+        Returns:
+            The services, in the registry's order.
+
+        Raises:
+            ValueError: `artifact` is empty.
+            RuntimeError: The request failed.
+        """
+    def get_service(self, id: str) -> ExternalService:
+        """Gets one service by its ID.
+
+        Args:
+            id: The service's ID.
+
+        Returns:
+            The service.
+
+        Raises:
+            ValueError: `id` is empty, `.` or `..`.
+            RuntimeError: The request failed, for example because the service doesn't exist.
+        """
+    def list_service_types(self) -> list[_JSONObject]:
+        """Lists the types of the services in the registry.
+
+        Returns:
+            The types as `dict`s, such as
+            `{"group": "org.ga4gh", "artifact": "tes", "version": "1.1.0"}`.
+
+        Raises:
+            RuntimeError: The request failed.
+        """
+    def service_info(self) -> _JSONObject:
+        """Reads the service info of the registry itself.
+
+        Returns:
+            The service info as a `dict`.
+
+        Raises:
             RuntimeError: The request failed.
         """
 
