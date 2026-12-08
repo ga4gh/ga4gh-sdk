@@ -919,7 +919,10 @@ the services of a registry, optionally of one type. Run it from `python/`:
 python examples/registry_list.py https://registry.example.org/ga4gh/registry/v1 --type tes
 ```
 
-The Python test suite runs this file against a mock registry.
+The Python test suite runs this file against a mock registry. The registry controls the
+values that the example prints, so it escapes control characters, such as terminal escape
+sequences, before printing them; do the same when you show registry values in a
+terminal.
 
 - `ServiceRegistry(config)` builds a client for the registry whose API root is
   `config`'s base path, such as `https://host/ga4gh/registry/v1`. It sends no request.

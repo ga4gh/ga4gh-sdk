@@ -8,6 +8,7 @@ from urllib.parse import quote
 
 import pytest
 
+from examples.registry_list import printable
 from ga4gh_sdk import Configuration, ExternalService, ServiceRegistry, Transport
 
 from .mock_server import REGISTRY_INFO, REGISTRY_SERVICE, REGISTRY_TES, REGISTRY_TYPES
@@ -258,3 +259,8 @@ def test_checked_in_example_runs_against_mock(server):
     result = run("--type", "tes")
     assert result.returncode == 0, result.stderr
     assert result.stdout.splitlines()[1:] == [f"{REGISTRY_TES['id']} TES {REGISTRY_TES['url']}"]
+
+
+def test_example_escapes_terminal_control_characters():
+    assert printable("a\x1b[2Kb\r\u202e") == "a\\x1b[2Kb\\r\\u202e"
+    assert printable("org.exämple/tes 1") == "org.exämple/tes 1"
