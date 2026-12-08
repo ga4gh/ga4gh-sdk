@@ -939,6 +939,9 @@ The Python test suite runs this file against a mock registry.
   further endpoints of a registry implementation.
 - Reads send no token unless the configuration has one (see
   [Authentication](#authentication)); a registry may still require one.
+- A service's `url` is data from the registry and is not checked. Use registries you
+  trust, and check the scheme and host of a discovered URL before you configure
+  credentials for it.
 - Errors: failed requests, such as a missing service (`404`) or a wrong API root, and
   responses that don't fit the Service Registry models, such as a service without `url`,
   raise `RuntimeError`. The message has the HTTP status, not the server's response
