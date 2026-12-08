@@ -23,6 +23,8 @@
 //! - `WES`: a WES client; `Run`: a WES run addressed by its ID; `RunRequest`: a run to
 //!   start; `WesState`: the state of a run, a `str` enum. `RunLog`, `RunSummary`,
 //!   `RunListResponse`, `TaskLog` and `TaskListResponse` are results with their full JSON.
+//! - `ServiceRegistry`: a Service Registry client to discover services; `ExternalService`
+//!   is a service of the registry with its full JSON.
 //!
 //! All classes except the enums can be subclassed in Python. Rust crates can depend on this
 //! crate (`rlib`) to build further bindings on these classes; their `inner` fields hold the
@@ -142,5 +144,6 @@ fn ga4gh_sdk(py: Python, m: &Bound<'_, PyModule>) -> PyResult<()> {
     clients::tes::register(py, m)?;
     clients::drs::register(py, m)?;
     clients::trs::register(py, m)?;
+    clients::registry::register(py, m)?;
     Ok(())
 }

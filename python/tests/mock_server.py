@@ -546,6 +546,61 @@ for root, reply in BAD_ACKNOWLEDGEMENTS.items():
     ROUTES[("GET", f"/{root}/service-info")] = (200, WES_SERVICE_INFO)
     ROUTES[("POST", f"/{root}/runs")] = reply
 
+# A Service Registry 1.0 below `/registry`, with the spec's example service and one with
+# fields that the spec doesn't define, whose ID needs encoding. `/registry-bad` answers
+# with bodies that don't fit the models, `/registry-down` with a 500.
+REGISTRY_SERVICE = {
+    "id": "org.ga4gh.myservice",
+    "name": "My project",
+    "type": {"group": "org.ga4gh", "artifact": "beacon", "version": "1.0.0"},
+    "description": "This service provides...",
+    "organization": {"name": "My organization", "url": "https://example.com"},
+    "contactUrl": "mailto:support@example.com",
+    "documentationUrl": "https://docs.myservice.example.com",
+    "createdAt": "2019-06-04T12:58:19Z",
+    "updatedAt": "2019-06-04T12:58:19Z",
+    "environment": "test",
+    "version": "1.0.0",
+    "url": "https://api.example.com/v1",
+}
+REGISTRY_TES = {
+    "id": "org.example/tes 1",
+    "name": "Example TES",
+    "type": {"group": "org.ga4gh", "artifact": "TES", "version": "1.1.0", "x-flavour": "k8s"},
+    "organization": {"name": "Example", "url": "https://example.org", "logo": "https://example.org/logo.png"},
+    "version": "2.0.0",
+    "url": "https://example.org/ga4gh/tes/v1",
+    "x-sync": {"state": "synced"},
+}
+REGISTRY_SERVICES = [REGISTRY_SERVICE, REGISTRY_TES]
+REGISTRY_TYPES = [
+    REGISTRY_SERVICE["type"],
+    {"group": "org.ga4gh", "artifact": "tes", "version": "1.1.0", "x-note": 1},
+]
+REGISTRY_INFO = {
+    **SERVICE_INFO,
+    "id": "org.example.registry",
+    "name": "Example registry",
+    "type": {"group": "org.ga4gh", "artifact": "service-registry", "version": "1.0.0"},
+}
+ROUTES.update(
+    {
+        ("GET", "/registry/services"): (200, REGISTRY_SERVICES),
+        ("GET", "/registry/services/org.ga4gh.myservice"): (200, REGISTRY_SERVICE),
+        ("GET", f"/registry/services/{quote(REGISTRY_TES['id'], safe='')}"): (200, REGISTRY_TES),
+        ("GET", "/registry/services/types"): (200, REGISTRY_TYPES),
+        ("GET", "/registry/service-info"): (200, REGISTRY_INFO),
+        ("GET", "/registry-bad/services"): (
+            200,
+            [{key: value for key, value in REGISTRY_SERVICE.items() if key != "url"}],
+        ),
+        ("GET", "/registry-bad/services/org.ga4gh.myservice"): (200, Raw(b"not JSON")),
+        ("GET", "/registry-bad/services/types"): (200, {"types": REGISTRY_TYPES}),
+        ("GET", "/registry-bad/service-info"): (200, {"id": "org.example.registry"}),
+        ("GET", "/registry-down/services"): (500, {"msg": "registry down"}),
+    }
+)
+
 if __name__ == "__main__":
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     print(httpd.server_address[1], flush=True)

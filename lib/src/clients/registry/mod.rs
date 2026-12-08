@@ -2,8 +2,9 @@
 //!
 //! A registry lists GA4GH services and their base URLs, so that clients can
 //! discover TES, WES or other endpoints instead of configuring each one.
-//! The models hold only the fields of the specification: fields that an
-//! implementation adds are ignored when responses are parsed.
+//! The models have typed fields for the specification; fields that an
+//! implementation adds are kept in their `extra` maps and written back when a
+//! model is serialized.
 //!
 //! ```no_run
 //! use ga4gh_sdk::clients::registry::ServiceRegistry;
@@ -44,6 +45,17 @@ impl ServiceRegistry {
         Self {
             transport: Transport::new(config),
         }
+    }
+
+    /// The configuration of the client's transport, with the registry's API root.
+    pub fn configuration(&self) -> &Configuration {
+        self.transport.configuration()
+    }
+
+    /// The transport that sends the client's requests, for example to share
+    /// it with a client for an added endpoint.
+    pub fn transport(&self) -> &Transport {
+        &self.transport
     }
 
     /// Lists the services in the registry (`GET /services`).
@@ -100,6 +112,14 @@ mod tests {
     fn registry(server: &mockito::ServerGuard, prefix: &str) -> ServiceRegistry {
         let base = Url::parse(&format!("{}{prefix}", server.url())).unwrap();
         ServiceRegistry::new(&Configuration::new(base))
+    }
+
+    #[test]
+    fn accessors_give_the_configuration_and_transport() {
+        let base = Url::parse("https://registry.example.org/ga4gh/registry/v1").unwrap();
+        let registry = ServiceRegistry::new(&Configuration::new(base.clone()));
+        assert_eq!(registry.configuration().base_path, base);
+        assert_eq!(registry.transport().configuration().base_path, base);
     }
 
     #[tokio::test]

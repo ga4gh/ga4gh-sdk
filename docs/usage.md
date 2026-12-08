@@ -15,7 +15,7 @@ of this one, see [Build on this SDK](downstream.md).
 | DRS | Objects, access URLs, bulk, and `drs://` URIs | `drs get`, `access` | `DRS`, `DrsResolver` |
 | WES | Runs and attachments | `wes run`, `list`, `get`, `status`, `cancel` | `WES`, `Run` |
 | TRS | Tools and descriptors | `trs tools`, `tool`, `versions`, `version`, `descriptor`, `files`, `tests` | `TRS` |
-| Service Registry | `ServiceRegistry` | `registry list`, `get`, `types` | Not yet |
+| Service Registry | `ServiceRegistry` | `registry list`, `get`, `types` | `ServiceRegistry` |
 
 `ServiceInfo` reads the discovery endpoint of one configured service. The
 separate GA4GH Service Registry lists services from a registry deployment.
@@ -512,7 +512,8 @@ for service in registry.list_services().await? {
 ```
 
 `list_service_types()` and `get_service(id)` read the remaining registry
-endpoints. For the CLI equivalent, see [Service Registry commands](../cli/README.md#service-registry-commands).
+endpoints. For the CLI equivalent, see [Service Registry commands](../cli/README.md#service-registry-commands);
+for Python, see [Using the Service Registry](../python/README.md#using-the-service-registry).
 
 ### TES
 

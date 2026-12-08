@@ -1,4 +1,5 @@
 pub mod drs;
+pub mod registry;
 pub mod serviceinfo;
 pub mod tes;
 pub mod tes_async;
