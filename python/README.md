@@ -945,10 +945,11 @@ The Python test suite runs this file against a mock registry.
   body.
 
 An `ExternalService` has the fields of the specification: `id`, `name`, `type` (a `dict`
-with `group`, `artifact` and `version`), `artifact` (the artifact of `type`, as the
-registry sent it), `description`, `organization` (a `dict` with `name` and `url`),
-`contact_url`, `documentation_url`, `created_at`, `updated_at`, `environment`, `version`
-and `url`, the service's base URL. It holds the JSON of the Rust SDK's model, including
+with `group`, `artifact` and `version`), `description`, `organization` (a `dict` with
+`name` and `url`), `contact_url`, `documentation_url`, `created_at`, `updated_at`,
+`environment`, `version` and `url`, the service's base URL. `artifact` is a shortcut for
+`type["artifact"]`, as the registry sent it. A service holds the JSON of the Rust SDK's
+model, including
 fields that the specification doesn't define, also inside `type` and `organization`:
 `to_dict()` returns it as a new `dict` and `json()` as JSON text. Fields of the model that
 the registry sent as `null` are left out. To read a `REGISTRY` section of

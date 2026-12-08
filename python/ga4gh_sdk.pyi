@@ -3,8 +3,8 @@
 Build a `Configuration` with the service's API root, then a client for its API: `TES`
 (or `AsyncTES` for `asyncio`), `WES`, `DRS` (and `DrsResolver` for `drs://` URIs), `TRS`
 or `ServiceRegistry`. `ServiceInfo` reads any service's service info, and `Transport`
-sends requests to further endpoints. The clients return typed result objects that keep the server's full
-JSON, including fields that the SDK's models don't know.
+sends requests to further endpoints. The clients return typed result objects that keep
+the server's full JSON, including fields that the SDK's models don't know.
 
 All classes except the enums can be subclassed. Synchronous network methods release the
 GIL while they wait. Failed requests and responses that don't fit the API's models raise

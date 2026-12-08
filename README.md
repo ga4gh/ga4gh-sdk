@@ -67,8 +67,9 @@ print(ServiceInfo(config).get_service_info())
 ```
 
 Continue with [TES tasks](python/README.md#using-tes),
-[WES runs](python/README.md#using-wes), [DRS objects](python/README.md#using-drs)
-or [TRS registries](python/README.md#using-trs).
+[WES runs](python/README.md#using-wes), [DRS objects](python/README.md#using-drs),
+[TRS registries](python/README.md#using-trs) or
+[registry services](python/README.md#using-the-service-registry).
 
 ### CLI
 
