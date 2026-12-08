@@ -12,7 +12,7 @@ const API: &str = "Service Registry";
 
 /// A model as JSON. The models serialize their unknown fields too.
 pub(super) fn to_raw(value: &impl Serialize) -> PyResult<Value> {
-    serde_json::to_value(value).map_err(invalid_response)
+    json::to_raw(API, value)
 }
 
 /// A `RuntimeError` for a Service Registry response that doesn't fit its models.

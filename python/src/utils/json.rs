@@ -24,6 +24,12 @@ pub fn invalid_response(api: &str, error: impl std::fmt::Display) -> PyErr {
     PyRuntimeError::new_err(invalid_response_text(api, error))
 }
 
+/// A model of `api` as JSON; the models serialize their unknown fields too. Errors are
+/// `RuntimeError`s.
+pub fn to_raw(api: &str, value: &impl serde::Serialize) -> PyResult<Value> {
+    serde_json::to_value(value).map_err(|error| invalid_response(api, error))
+}
+
 /// Parses the JSON text of a response of `api`. Errors are `RuntimeError`s.
 pub fn parse_body(api: &str, body: &str) -> PyResult<Value> {
     serde_json::from_str(body).map_err(|error| invalid_response(api, error))

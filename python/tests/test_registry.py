@@ -39,6 +39,15 @@ def test_client_sends_no_request_until_called(server, registry_config):
     assert isinstance(registry.transport, Transport)
 
 
+def test_config_and_transport_keep_the_credentials(server, registry_config):
+    registry_config.set_bearer_access_token("test-bearer")
+    registry = ServiceRegistry(registry_config)
+    registry.transport.get("services")
+    assert (server.last()["path"], authorization(server)) == ("/registry/services", "Bearer test-bearer")
+    ServiceRegistry(registry.config).list_service_types()
+    assert authorization(server) == "Bearer test-bearer"
+
+
 @pytest.mark.parametrize("suffix", ["", "/"])
 def test_list_services_below_the_api_root(server, suffix):
     services = ServiceRegistry(Configuration(f"{server.root}/registry{suffix}")).list_services()
