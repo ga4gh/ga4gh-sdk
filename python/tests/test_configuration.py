@@ -33,6 +33,8 @@ def test_built_in_sections_have_empty_extra(write_config):
                 "basic_auth": {"username": "alice", "password": "change-me"},
             },
             "WES": {"base_path": "https://example.org/ga4gh/wes/v1"},
+            "DRS": {"base_path": "https://example.org/ga4gh/drs/v1"},
+            "AAI": {"base_path": "https://example.org/ga4gh/aai/v1"},
             "REGISTRY": {"base_path": "https://example.org/ga4gh/registry/v1"},
         }
     )
@@ -43,6 +45,12 @@ def test_built_in_sections_have_empty_extra(write_config):
 
     config.from_file(ServiceType.WES)
     assert config.get_base_path() == "https://example.org/ga4gh/wes/v1"
+
+    config.from_file(ServiceType.DRS)
+    assert config.get_base_path() == "https://example.org/ga4gh/drs/v1"
+
+    config.from_file(ServiceType.AAI)
+    assert config.get_base_path() == "https://example.org/ga4gh/aai/v1"
 
     config.from_file(ServiceType.REGISTRY)
     assert config.get_base_path() == "https://example.org/ga4gh/registry/v1"
@@ -159,3 +167,16 @@ def test_section_must_be_service_type_or_str(write_config):
     config = Configuration("https://wrong.example")
     with pytest.raises(TypeError, match="must be a ServiceType or a str, not int"):
         config.from_file(1)
+
+
+def test_from_file_os_error_and_extension_registry(tmp_path, monkeypatch):
+    config_dir = tmp_path / ".ga4gh-cli"
+    config_dir.mkdir()
+    (config_dir / "config.json").mkdir()
+    monkeypatch.setenv("HOME", str(tmp_path))
+    config = Configuration("https://example.org")
+    with pytest.raises(OSError):
+        config.from_file(ServiceType.TES)
+
+    config.set_extension_registry(str(tmp_path / "extensions.json"))
+    config.set_extension_registry(None)

@@ -332,6 +332,14 @@ def test_bulk_pending_and_empty_calls(server):
             lambda drs: drs.get_bulk_objects(["a"], policy=BulkPolicy(max_attempts=0)),
             "Invalid bulk request",
         ),
+        (
+            lambda drs: drs.get_bulk_objects(123),
+            "ids must be an iterable of str",
+        ),
+        (
+            lambda drs: drs.get_bulk_access_urls(123),
+            "pairs must be a mapping",
+        ),
     ],
 )
 def test_invalid_bulk_input_raises_before_a_request(server, drs, call, message):
@@ -339,6 +347,16 @@ def test_invalid_bulk_input_raises_before_a_request(server, drs, call, message):
     with pytest.raises(ValueError, match=message):
         call(drs)
     assert server.last() == before
+
+
+def test_pending_and_resolver_json_errors(drs, drs_config):
+    with pytest.raises(RuntimeError, match="retry after"):
+        drs.resolve_object("pending", timeout=1.0, max_attempts=1)
+    with pytest.raises(ValueError, match="timeout is too long"):
+        drs.resolve_object("obj-1", timeout=float(2**64 - 2048))
+    resolver = DrsResolver().with_service("drs.example", Transport(drs_config))
+    with pytest.raises(RuntimeError, match="DRS resolution request failed: Invalid DRS response"):
+        resolver.access_plan("drs://drs.example/bad")
 
 
 def test_bulk_policy():

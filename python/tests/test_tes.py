@@ -265,6 +265,27 @@ def test_task_from_file(tmp_path):
     assert TesTask.from_file(str(path)).to_dict() == NEW_TASK
     with pytest.raises(FileNotFoundError):
         TesTask.from_file(tmp_path / "missing.json")
+    bad_path = tmp_path / "bad.json"
+    bad_path.write_text("{not json")
+    with pytest.raises(ValueError, match="Invalid task JSON"):
+        TesTask.from_file(bad_path)
+
+
+def test_task_optional_field_getters():
+    full = {
+        **NEW_TASK,
+        "creation_time": "2026-01-01T00:00:00Z",
+        "outputs": [{"url": "s3://bucket/out.txt", "path": "/data/out.txt", "type": "FILE"}],
+        "resources": {"cpu_cores": 2, "ram_gb": 4.0},
+        "volumes": ["/scratch"],
+        "logs": [{"logs": [], "outputs": []}],
+    }
+    task = TesTask(full)
+    assert task.creation_time == full["creation_time"]
+    assert task.outputs == full["outputs"]
+    assert task.resources == full["resources"]
+    assert task.volumes == full["volumes"]
+    assert task.logs == full["logs"]
 
 
 @pytest.mark.parametrize("task", ["[]", "{", {"executors": 1}, ["a"]])

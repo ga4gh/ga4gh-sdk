@@ -251,6 +251,20 @@ def test_wait_raises_runtime_error_when_the_view_fails(config: Configuration) ->
         task(config, "ended").wait(view="FULL", **FAST)
 
 
+def test_async_wait_view_failure_raises_runtime_error(config: Configuration) -> None:
+    """A failed post-terminal view fetch ends `AsyncTask.wait()` with `RuntimeError`.
+
+    Args:
+        config: The mock TES's configuration.
+    """
+
+    async def main() -> None:
+        await async_task(config, "ended").wait(view="FULL", **FAST)
+
+    with pytest.raises(RuntimeError, match="Failed to get task"):
+        run(main)
+
+
 def test_timeout_covers_the_request_for_the_view(config: Configuration) -> None:
     """The time running out during the request for the view raises `WaitTimeoutError`.
 
@@ -404,6 +418,31 @@ def test_keyboard_interrupt_stops_the_wait_only(
     time.sleep(0.2)
     assert requests_to(server, "/api/tasks/state-RUNNING") == polls
     assert not [path for path in server.paths() if path.endswith(":cancel")]
+
+
+def test_signal_interrupts_during_poll_loop(server: MockServer, config: Configuration) -> None:
+    """Interrupting after polls start exercises `check_signals()` inside `Task.wait()`."""
+    task_id = "state-RUNNING"
+    baseline_polls = requests_to(server, f"/api/tasks/{task_id}")
+    stop = threading.Event()
+
+    def interrupt_after_polls() -> None:
+        deadline = time.monotonic() + 5
+        while not stop.is_set() and time.monotonic() < deadline:
+            if requests_to(server, f"/api/tasks/{task_id}") >= baseline_polls + 2:
+                time.sleep(0.05)
+                _thread.interrupt_main()
+                return
+            time.sleep(0.01)
+
+    interrupter = threading.Thread(target=interrupt_after_polls)
+    interrupter.start()
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            task(config, task_id).wait(5, **FAST)
+    finally:
+        stop.set()
+        interrupter.join(timeout=5)
 
 
 @pytest.mark.parametrize("state", TERMINAL_STATES)

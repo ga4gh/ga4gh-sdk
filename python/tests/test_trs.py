@@ -1,5 +1,7 @@
 """The TRS bindings: version selection, tools, versions, descriptors, files and pages."""
 
+from concurrent.futures import ThreadPoolExecutor
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
 import subprocess
@@ -544,6 +546,42 @@ def test_trs_subclass_calls_extra_endpoint(server, trs_config):
 
     assert ClassesTRS(trs_config).class_names() == ["Workflow"]
     assert server.last()["path"] == "/trs/toolClasses"
+
+
+def test_list_tools_rejects_non_integer_limit(trs):
+    with pytest.raises(TypeError):
+        trs.list_tools(limit="bad")
+
+
+def test_file_wrapper_repr_without_content():
+    body = json.dumps({"url": "https://trs.example/raw/main.cwl"}).encode()
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    with HTTPServer(("127.0.0.1", 0), Handler) as srv:
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(srv.serve_forever)
+            try:
+                client = TRS(
+                    Configuration(f"http://127.0.0.1:{srv.server_port}"),
+                    api_version="2.0.1",
+                    discovery=False,
+                )
+                descriptor = client.get_descriptor("tool-1", "v1", "CWL")
+            finally:
+                srv.shutdown()
+            future.result(timeout=5)
+    assert descriptor.content is None
+    assert repr(descriptor) == "FileWrapper(url='https://trs.example/raw/main.cwl', content=None)"
 
 
 def test_checked_in_example_runs_against_mock(server):

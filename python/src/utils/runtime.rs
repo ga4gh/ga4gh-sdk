@@ -190,6 +190,34 @@ mod tests {
         assert_eq!(result, Ok(5));
     }
 
+    struct SetOnDrop(Arc<AtomicBool>);
+
+    impl Drop for SetOnDrop {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::SeqCst);
+        }
+    }
+
+    async fn wait_for_release(
+        guard: SetOnDrop,
+        started: oneshot::Sender<()>,
+        release: oneshot::Receiver<()>,
+    ) -> Result<(), String> {
+        let _guard = guard;
+        let _ = started.send(());
+        let _ = release.await;
+        Ok(())
+    }
+
+    fn call_factory(
+        flag: Arc<AtomicBool>,
+    ) -> impl FnOnce() -> std::future::Ready<Result<(), String>> {
+        move || {
+            flag.store(true, Ordering::SeqCst);
+            std::future::ready(Ok(()))
+        }
+    }
+
     #[test]
     fn spawn_io_leaves_the_blocking_pool_of_the_runtime_to_requests() {
         let names = runtime().unwrap().block_on(spawn_io(|| async {
@@ -198,7 +226,7 @@ mod tests {
             let request =
                 tokio::task::spawn_blocking(|| std::thread::current().name().map(str::to_owned))
                     .await
-                    .map_err(|e| e.to_string())?;
+                    .unwrap();
             Ok((call, request))
         }));
         let (call, request) = names.unwrap();
@@ -208,23 +236,22 @@ mod tests {
 
     #[test]
     fn dropping_spawn_io_drops_its_future() {
-        struct SetOnDrop(Arc<AtomicBool>);
-        impl Drop for SetOnDrop {
-            fn drop(&mut self) {
-                self.0.store(true, Ordering::SeqCst);
-            }
-        }
+        let completed = Arc::new(AtomicBool::new(false));
+        let (started_tx, _started_rx) = oneshot::channel::<()>();
+        let (release_tx, release_rx) = oneshot::channel::<()>();
+        let _ = release_tx.send(());
+        let finished = runtime().unwrap().block_on(spawn_io({
+            let flag = completed.clone();
+            move || wait_for_release(SetOnDrop(flag), started_tx, release_rx)
+        }));
+        assert_eq!(finished, Ok(()));
+        assert!(completed.load(Ordering::SeqCst));
+
         let dropped = Arc::new(AtomicBool::new(false));
         let flag = dropped.clone();
         let (started, started_rx) = oneshot::channel::<()>();
-        let call = spawn_io(move || {
-            let guard = SetOnDrop(flag);
-            async move {
-                let _guard = guard;
-                let _ = started.send(());
-                std::future::pending::<Result<(), String>>().await
-            }
-        });
+        let (hold_tx, hold_rx) = oneshot::channel::<()>();
+        let call = spawn_io(move || wait_for_release(SetOnDrop(flag), started, hold_rx));
         runtime().unwrap().block_on(async {
             tokio::pin!(call);
             tokio::select! {
@@ -232,6 +259,7 @@ mod tests {
                 _ = started_rx => {}
             }
         });
+        drop(hold_tx);
         let deadline = Instant::now() + Duration::from_secs(5);
         while !dropped.load(Ordering::SeqCst) {
             assert!(Instant::now() < deadline, "the future is still running");
@@ -279,32 +307,33 @@ mod tests {
     #[test]
     fn cancellation_before_start_does_not_construct_the_call() {
         let constructed = Arc::new(AtomicBool::new(false));
-        let flag = constructed.clone();
         let (cancel, cancelled) = oneshot::channel::<()>();
         drop(cancel);
         let result = runtime().unwrap().block_on(run_until_cancelled(
-            move || {
-                flag.store(true, Ordering::SeqCst);
-                async { Ok::<(), String>(()) }
-            },
+            call_factory(constructed.clone()),
             cancelled,
         ));
         assert_eq!(result, Err("The request was cancelled".to_owned()));
         assert!(!constructed.load(Ordering::SeqCst));
+
+        let completed = Arc::new(AtomicBool::new(false));
+        let (_keep, pending) = oneshot::channel::<()>();
+        let ok = runtime().unwrap().block_on(run_until_cancelled(
+            call_factory(completed.clone()),
+            pending,
+        ));
+        assert_eq!(ok, Ok(()));
+        assert!(completed.load(Ordering::SeqCst));
     }
 
     #[test]
     fn cancellation_while_waiting_for_a_slot_does_not_queue_a_call() {
         let slots = Arc::new(Semaphore::new(1));
         let constructed = Arc::new(AtomicBool::new(false));
-        let flag = constructed.clone();
         runtime().unwrap().block_on(async {
             let slot = slots.clone().acquire_owned().await.unwrap();
             let mut call = Box::pin(spawn_io_with_slots(
-                move || {
-                    flag.store(true, Ordering::SeqCst);
-                    async { Ok::<(), String>(()) }
-                },
+                call_factory(constructed.clone()),
                 slots,
             ));
             tokio::select! {

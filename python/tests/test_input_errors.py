@@ -36,6 +36,18 @@ class InputErrorsTest(unittest.TestCase):
             transport.get("tasks?token=SENTINEL")
         self.assertEqual(str(caught.exception), "GET request failed: HTTP connection failed")
 
+        with self.assertRaisesRegex(RuntimeError, r"^PUT request failed: HTTP connection failed$"):
+            transport.put("tasks/1", {"state": "CANCELED"})
+        with self.assertRaisesRegex(RuntimeError, r"^DELETE request failed: HTTP connection failed$"):
+            transport.delete("tasks/1")
+        with self.assertRaisesRegex(RuntimeError, r"^POST request failed: HTTP connection failed$"):
+            transport.post_multipart("runs", fields=[("workflow_url", "main.cwl")])
+
+    def test_post_multipart_rejects_non_string_part_name(self):
+        transport = Transport(Configuration("http://127.0.0.1:1"))
+        with self.assertRaisesRegex(ValueError, r"files items must be"):
+            transport.post_multipart("runs", files=[(123, "a.txt", b"data")])
+
     @unittest.skipUnless(os.name == "posix", "HOME controls the config path on Unix")
     def test_missing_configuration_names_file(self):
         with tempfile.TemporaryDirectory() as home, patch.dict("os.environ", {"HOME": home}):

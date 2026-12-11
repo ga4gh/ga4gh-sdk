@@ -74,6 +74,7 @@ def test_instances_handles_errors_and_restart(tmp_path):
     assert module.descriptor()["name"] == "python-fixture"
     first = manager.create_instance(resolved, b"first")
     second = manager.create_instance(resolved, b"second")
+    assert first.capabilities() == {"test": 2}
     assert first.invoke("test", "configuration", b"") == b"first"
     with pytest.raises(ExtensionError):
         first.invoke("test", "configuration", b"", max_output_bytes=4)
@@ -270,3 +271,124 @@ assert artifact["content"] == body
         server.shutdown()
         thread.join()
         server.server_close()
+
+
+def test_extension_manager_and_method_errors(tmp_path):
+    with pytest.raises(ExtensionError):
+        ExtensionManager(str(tmp_path), str(tmp_path / "artifacts"))
+    manager = ExtensionManager(str(tmp_path / "registry.json"), str(tmp_path / "artifacts"))
+    for call in (
+        lambda: manager.enable("missing"),
+        lambda: manager.disable("missing"),
+        lambda: manager.remove("missing"),
+        lambda: manager.select("missing", "0" * 128),
+        lambda: manager.resolve("missing"),
+    ):
+        with pytest.raises(ExtensionError) as failure:
+            call()
+        assert failure.value.kind == "Missing"
+
+    library = compile_fixture(tmp_path, "python-err-fixture")
+    install(manager, tmp_path, "python-err-fixture", library)
+    manager.enable("python-err-fixture")
+    resolved = manager.resolve("python-err-fixture", capabilities={"test": [1, 2]})
+    instance = manager.create_instance(resolved, b"cfg")
+    with pytest.raises(ExtensionError):
+        instance.method("missing", "op")
+    failing_method = instance.method("test", "fail")
+    with pytest.raises(ExtensionError) as failure:
+        failing_method.call(b"SECRET")
+    assert failure.value.kind == "InvocationFailed"
+    assert failure.value.private_payload == b"SECRET"
+
+    artifact_dir = tmp_path / "artifacts"
+    for item in artifact_dir.rglob("library*"):
+        item.unlink()
+    with pytest.raises(ExtensionError):
+        manager.load(resolved)
+
+
+def test_service_info_observer_errors_in_extension_records(tmp_path):
+    from ga4gh_sdk import Configuration, ServiceInfo
+
+    capability = "ga4gh.service-info.observer"
+    echo_lib = compile_fixture(tmp_path, "python-observer-err", observer=True)
+    bad_source = tmp_path / "bad_observer.c"
+    bad_source.write_text(
+        f"""
+#include "ga4gh_extension.h"
+#include <stdlib.h>
+#include <string.h>
+#ifdef _WIN32
+#define EXPORT __declspec(dllexport)
+#else
+#define EXPORT __attribute__((visibility("default")))
+#endif
+static const char descriptor[] = "{{\\"name\\":\\"bad-observer\\",\\"version\\":\\"1.0.0\\",\\"target\\":\\"{ExtensionManager.host_target()}\\",\\"abi_version\\":1,\\"capabilities\\":{{\\"ga4gh.service-info.observer\\":[1]}}}}";
+static int32_t create_inst(Ga4ghBytes c, void **h, Ga4ghOwnedBytes *e) {{
+    (void)c;
+    *e = (Ga4ghOwnedBytes){{NULL, 0}};
+    *h = malloc(1);
+    return 0;
+}}
+static int32_t inv(void *h, Ga4ghBytes cap, uint32_t r, Ga4ghBytes op, Ga4ghBytes i, Ga4ghOwnedBytes *o) {{
+    (void)h; (void)cap; (void)r; (void)op; (void)i;
+    const char *msg = "not-json";
+    o->len = strlen(msg);
+    o->data = malloc(o->len);
+    memcpy(o->data, msg, o->len);
+    return 0;
+}}
+static void dest(void *h) {{ free(h); }}
+static void free_b(void *h, Ga4ghOwnedBytes b) {{ (void)h; free(b.data); }}
+static const Ga4ghExtensionApiV1 api = {{
+    {{1, sizeof(Ga4ghExtensionApiV1)}},
+    {{(const uint8_t *)descriptor, sizeof(descriptor) - 1}},
+    create_inst, inv, dest, free_b
+}};
+EXPORT const Ga4ghExtensionApiV1 *ga4gh_extension_get_api_v1(void) {{ return &api; }}
+""".strip()
+    )
+    suffix = ".dll" if os.name == "nt" else ".dylib" if sys.platform == "darwin" else ".so"
+    bad_lib = tmp_path / f"bad-observer-1.0.0{suffix}"
+    compiler = shlex.split(os.environ.get("CC") or sysconfig.get_config_var("CC") or "cc")
+    if os.name == "nt":
+        cmd = ["cl", "/LD", f"/Fe:{bad_lib}", f"/I{ROOT / 'extension-abi/include'}", str(bad_source)]
+    else:
+        cmd = compiler + ["-dynamiclib" if sys.platform == "darwin" else "-shared", "-fPIC", "-o", str(bad_lib), "-I", str(ROOT / "extension-abi/include"), str(bad_source)]
+    subprocess.run(cmd, cwd=tmp_path, check=True, capture_output=True)
+
+    manager = ExtensionManager(str(tmp_path / "registry.json"), str(tmp_path / "artifacts"))
+    install(manager, tmp_path, "python-observer-err", echo_lib, capabilities={"test": [1, 2], capability: [1]})
+    install(manager, tmp_path, "bad-observer", bad_lib, capabilities={capability: [1]})
+    manager.enable("python-observer-err")
+    manager.enable("bad-observer")
+    ext_obs = manager.create_instance(manager.resolve("python-observer-err", capabilities={capability: [1]}), b"empty-error")
+    bad_obs = manager.create_instance(manager.resolve("bad-observer", capabilities={capability: [1]}), b"{}")
+
+    body = b'{"id":"i","name":"n","version":"1","type":{"group":"g","artifact":"a","version":"1"},"organization":{"name":"o","url":"https://o.example"}}'
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    with HTTPServer(("127.0.0.1", 0), Handler) as server:
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(server.serve_forever)
+            try:
+                reader = ServiceInfo(Configuration(f"http://127.0.0.1:{server.server_port}")).with_observers([ext_obs, bad_obs])
+                reader.get_service_info()
+            finally:
+                server.shutdown()
+            future.result(timeout=5)
+    records = {record["provider"]: record for record in reader.extension_records()}
+    assert records["python-observer-err"]["result"] is None
+    assert records["python-observer-err"]["error"] == {"kind": "InvocationFailed", "status": 3}
+    assert records["bad-observer"]["result"] is None
+    assert records["bad-observer"]["error"] == {"kind": "ObserverFailure"}

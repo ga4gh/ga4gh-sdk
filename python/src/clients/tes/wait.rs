@@ -235,6 +235,19 @@ mod tests {
             .block_on(future)
     }
 
+    fn view_lookup(
+        asked: &AtomicBool,
+        expected_view: TesView,
+    ) -> impl FnOnce(TesView) -> std::future::Ready<Result<String, String>> + '_ {
+        move |view| {
+            assert_eq!(view, expected_view);
+            asked.store(true, Ordering::SeqCst);
+            std::future::ready(Ok(
+                r#"{"id": "task-1", "state": "COMPLETE", "logs": []}"#.to_owned()
+            ))
+        }
+    }
+
     #[test]
     fn the_minimal_view_reuses_the_last_poll() {
         let options = WaitOptions::new(Duration::from_secs(5));
@@ -243,28 +256,43 @@ mod tests {
             ended("COMPLETE"),
             &options,
             Some(TesView::Minimal),
-            |_| async {
-                asked.store(true, Ordering::SeqCst);
-                Ok(String::new())
-            },
+            view_lookup(&asked, TesView::Minimal),
         ));
         assert!(matches!(end, WaitEnd::Task(task) if task.raw()["id"] == "task-1"));
         assert!(!asked.load(Ordering::SeqCst));
     }
 
     #[test]
+    fn interrupted_wait_ends_as_interrupted() {
+        let options = WaitOptions::new(Duration::from_secs(5));
+        let interrupted = WaitResult {
+            outcome: WaitOutcome::Interrupted,
+            last_response: None,
+            ..ended("RUNNING")
+        };
+        let asked = AtomicBool::new(false);
+        let end = block_on(wait_end(
+            interrupted,
+            &options,
+            Some(TesView::Full),
+            view_lookup(&asked, TesView::Full),
+        ));
+        assert!(matches!(end, WaitEnd::Interrupted));
+        assert!(!asked.load(Ordering::SeqCst));
+    }
+
+    #[test]
     fn other_views_give_the_task_from_the_view_request() {
         let options = WaitOptions::new(Duration::from_secs(5));
+        let asked = AtomicBool::new(false);
         let end = block_on(wait_end(
             ended("COMPLETE"),
             &options,
             Some(TesView::Full),
-            |view| async move {
-                assert_eq!(view, TesView::Full);
-                Ok(r#"{"id": "task-1", "state": "COMPLETE", "logs": []}"#.to_owned())
-            },
+            view_lookup(&asked, TesView::Full),
         ));
         assert!(matches!(end, WaitEnd::Task(task) if task.raw().get("logs").is_some()));
+        assert!(asked.load(Ordering::SeqCst));
     }
 
     #[test]

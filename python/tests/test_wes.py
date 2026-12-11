@@ -235,6 +235,10 @@ def test_run_from_file_path(server, wes_config, tmp_path):
     for argument in (path, str(path)):
         WES(wes_config).run(argument)
         assert text_fields(server.last())["workflow_url"] == "main.cwl"
+    bad_path = tmp_path / "bad-run.json"
+    bad_path.write_text("{not json")
+    with pytest.raises(ValueError, match="Invalid run request JSON"):
+        RunRequest.from_file(bad_path)
 
 
 def test_run_takes_str_as_path_not_json_text(wes_config):
