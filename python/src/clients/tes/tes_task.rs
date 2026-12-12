@@ -59,7 +59,7 @@
 use super::helpers::invalid_response;
 use super::state::state_to_python;
 use crate::utils::convert::{check_extra_args, read_file, to_json, to_python};
-use crate::utils::json::{field, view_accessors};
+use crate::utils::json::{field, reduce_raw_view, view_accessors};
 use ga4gh_sdk::clients::tes::models::TesTask;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -201,14 +201,12 @@ impl PyTesTask {
     }
 
     /// Lets `pickle` and `copy` rebuild the task as `type(task)(task.to_dict())`, with the
-    /// attributes that a subclass instance holds in `__dict__`.
+    /// subclass instance's state from `__getstate__()`.
     #[allow(clippy::type_complexity)]
     fn __reduce__<'py>(
         slf: &Bound<'py, Self>,
-    ) -> PyResult<(Bound<'py, PyType>, (Py<PyAny>,), Option<Bound<'py, PyAny>>)> {
-        let raw = to_python(slf.py(), slf.borrow().raw())?;
-        let state = slf.getattr("__dict__").ok();
-        Ok((slf.get_type(), (raw,), state))
+    ) -> PyResult<(Bound<'py, PyType>, (Py<PyAny>,), Bound<'py, PyAny>)> {
+        reduce_raw_view(slf.as_any(), slf.borrow().raw())
     }
 
     /// The task's ID; `None` for a task that isn't created yet.

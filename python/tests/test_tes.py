@@ -181,6 +181,94 @@ def test_copies_keep_subclass_attributes():
         assert clone.note == "kept"
 
 
+class SlottedTask(TesTask):
+    """A slotted subclass at module level, so that pickle can find it."""
+
+    __slots__ = ("label", "unset")
+
+
+class InheritedSlottedTask(SlottedTask):
+    """A subclass adding slots on top of an existing slotted subclass."""
+
+    __slots__ = ("extra",)
+
+
+class MixedTask(TesTask):
+    """A subclass with both slots and an instance dictionary."""
+
+    __slots__ = ("label", "__dict__")
+
+
+class CustomStateTask(TesTask):
+    """A subclass overriding `__getstate__` and `__setstate__`."""
+
+    __slots__ = ("_label",)
+
+    def __init__(self, task, label="default"):
+        super().__init__()
+        self._label = label
+
+    def __getstate__(self):
+        return {"custom_label": self._label}
+
+    def __setstate__(self, state):
+        self._label = state["custom_label"]
+
+
+class FailingStateTask(TesTask):
+    """A subclass whose `__getstate__` fails."""
+
+    def __getstate__(self):
+        raise RuntimeError("cannot serialize state")
+
+
+def test_copies_keep_slotted_subclass_attributes():
+    task = SlottedTask(NEW_TASK)
+    task.label = ["batch-A"]
+
+    shallow = copy.copy(task)
+    assert type(shallow) is SlottedTask
+    assert shallow.label is task.label
+    assert not hasattr(shallow, "unset")
+    assert shallow.to_dict() == NEW_TASK
+
+    for clone in (pickle.loads(pickle.dumps(task)), copy.deepcopy(task)):
+        assert type(clone) is SlottedTask
+        assert clone.label == ["batch-A"]
+        assert clone.label is not task.label
+        assert not hasattr(clone, "unset")
+        assert clone.to_dict() == NEW_TASK
+
+
+def test_copies_keep_inherited_and_mixed_slot_attributes():
+    inherited = InheritedSlottedTask(NEW_TASK)
+    inherited.label = "batch-A"
+    inherited.extra = "tier-1"
+    for clone in (pickle.loads(pickle.dumps(inherited)), copy.copy(inherited), copy.deepcopy(inherited)):
+        assert type(clone) is InheritedSlottedTask
+        assert (clone.label, clone.extra) == ("batch-A", "tier-1")
+        assert not hasattr(clone, "unset")
+
+    mixed = MixedTask(NEW_TASK)
+    mixed.label = "batch-A"
+    mixed.note = "kept"
+    for clone in (pickle.loads(pickle.dumps(mixed)), copy.copy(mixed), copy.deepcopy(mixed)):
+        assert type(clone) is MixedTask
+        assert (clone.label, clone.note) == ("batch-A", "kept")
+
+
+def test_copies_use_custom_getstate_and_propagate_errors():
+    task = CustomStateTask(NEW_TASK, label="batch-A")
+    for clone in (pickle.loads(pickle.dumps(task)), copy.copy(task), copy.deepcopy(task)):
+        assert type(clone) is CustomStateTask
+        assert clone._label == "batch-A"
+
+    failing = FailingStateTask(NEW_TASK)
+    for op in (pickle.dumps, copy.copy, copy.deepcopy):
+        with pytest.raises(RuntimeError, match="cannot serialize state"):
+            op(failing)
+
+
 def test_create_from_missing_file_raises_os_error(config, tmp_path):
     with pytest.raises(FileNotFoundError):
         TES(config).create(tmp_path / "missing.json")
