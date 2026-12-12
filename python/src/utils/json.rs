@@ -4,6 +4,7 @@
 use crate::utils::convert::to_python;
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
+use pyo3::types::PyType;
 use serde_json::Value;
 
 /// A field of a JSON object as a Python object, or `None` if it is missing or `null`.
@@ -27,6 +28,19 @@ pub fn invalid_response(api: &str, error: impl std::fmt::Display) -> PyErr {
 /// Parses the JSON text of a response of `api`. Errors are `RuntimeError`s.
 pub fn parse_body(api: &str, body: &str) -> PyResult<Value> {
     serde_json::from_str(body).map_err(|error| invalid_response(api, error))
+}
+
+/// Builds the `__reduce__` tuple `(type(self), (raw_dict,), state)` for a JSON-backed view
+/// class, reading subclass state with `__getstate__()` so `__dict__`, `__slots__`, mixed
+/// state, and custom `__getstate__` overrides are preserved.
+#[allow(clippy::type_complexity)]
+pub fn reduce_raw_view<'py>(
+    slf: &Bound<'py, PyAny>,
+    raw: &Value,
+) -> PyResult<(Bound<'py, PyType>, (Py<PyAny>,), Bound<'py, PyAny>)> {
+    let raw = to_python(slf.py(), raw)?;
+    let state = slf.call_method0("__getstate__")?;
+    Ok((slf.get_type(), (raw,), state))
 }
 
 /// Adds the read-only `inner()` and `raw()` accessors to a result class that keeps a JSON

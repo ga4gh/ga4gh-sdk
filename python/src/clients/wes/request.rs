@@ -2,7 +2,7 @@
 //! `WES.run()`.
 
 use crate::utils::convert::{check_extra_args, os_error, read_file, to_json, to_python};
-use crate::utils::json::{field, view_accessors};
+use crate::utils::json::{field, reduce_raw_view, view_accessors};
 use ga4gh_sdk::clients::wes::attachments::{
     validate_filename, AttachmentSource, StreamingAttachment,
 };
@@ -193,14 +193,12 @@ impl PyRunRequest {
     }
 
     /// Lets `pickle` and `copy` rebuild the request as `type(request)(request.to_dict())`,
-    /// with the attributes that a subclass instance holds in `__dict__`.
+    /// with the subclass instance's state from `__getstate__()`.
     #[allow(clippy::type_complexity)]
     fn __reduce__<'py>(
         slf: &Bound<'py, Self>,
-    ) -> PyResult<(Bound<'py, PyType>, (Py<PyAny>,), Option<Bound<'py, PyAny>>)> {
-        let raw = to_python(slf.py(), slf.borrow().raw())?;
-        let state = slf.getattr("__dict__").ok();
-        Ok((slf.get_type(), (raw,), state))
+    ) -> PyResult<(Bound<'py, PyType>, (Py<PyAny>,), Bound<'py, PyAny>)> {
+        reduce_raw_view(slf.as_any(), slf.borrow().raw())
     }
 
     /// The workflow language, such as `"CWL"`.

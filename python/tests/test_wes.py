@@ -575,6 +575,82 @@ def test_copies_keep_subclass_attributes():
         assert clone.note == "kept"
 
 
+class SlottedRequest(RunRequest):
+    """A slotted subclass at module level, so that pickle can find it."""
+
+    __slots__ = ("label", "unset")
+
+
+class InheritedSlottedRequest(SlottedRequest):
+    """A subclass adding slots on top of an existing slotted subclass."""
+
+    __slots__ = ("extra",)
+
+
+class MixedRequest(RunRequest):
+    """A subclass with both slots and an instance dictionary."""
+
+    __slots__ = ("label", "__dict__")
+
+
+class CustomStateRequest(RunRequest):
+    """A subclass overriding `__getstate__` and `__setstate__`."""
+
+    __slots__ = ("_label",)
+
+    def __init__(self, request, label="default"):
+        super().__init__()
+        self._label = label
+
+    def __getstate__(self):
+        return {"custom_label": self._label}
+
+    def __setstate__(self, state):
+        self._label = state["custom_label"]
+
+
+def test_copies_keep_slotted_subclass_attributes():
+    request = SlottedRequest(NEW_RUN)
+    request.label = ["batch-A"]
+
+    shallow = copy.copy(request)
+    assert type(shallow) is SlottedRequest
+    assert shallow.label is request.label
+    assert not hasattr(shallow, "unset")
+    assert shallow.to_dict() == NEW_RUN
+
+    for clone in (pickle.loads(pickle.dumps(request)), copy.deepcopy(request)):
+        assert type(clone) is SlottedRequest
+        assert clone.label == ["batch-A"]
+        assert clone.label is not request.label
+        assert not hasattr(clone, "unset")
+        assert clone.to_dict() == NEW_RUN
+
+
+def test_copies_keep_inherited_and_mixed_slot_attributes():
+    inherited = InheritedSlottedRequest(NEW_RUN)
+    inherited.label = "batch-A"
+    inherited.extra = "tier-1"
+    for clone in (pickle.loads(pickle.dumps(inherited)), copy.copy(inherited), copy.deepcopy(inherited)):
+        assert type(clone) is InheritedSlottedRequest
+        assert (clone.label, clone.extra) == ("batch-A", "tier-1")
+        assert not hasattr(clone, "unset")
+
+    mixed = MixedRequest(NEW_RUN)
+    mixed.label = "batch-A"
+    mixed.note = "kept"
+    for clone in (pickle.loads(pickle.dumps(mixed)), copy.copy(mixed), copy.deepcopy(mixed)):
+        assert type(clone) is MixedRequest
+        assert (clone.label, clone.note) == ("batch-A", "kept")
+
+
+def test_copies_use_custom_getstate():
+    request = CustomStateRequest(NEW_RUN, label="batch-A")
+    for clone in (pickle.loads(pickle.dumps(request)), copy.copy(request), copy.deepcopy(request)):
+        assert type(clone) is CustomStateRequest
+        assert clone._label == "batch-A"
+
+
 def test_request_classmethods_return_subclass():
     class MyRequest(RunRequest):
         pass
